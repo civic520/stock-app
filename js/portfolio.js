@@ -2,6 +2,7 @@
   let expandedStocks = new Set();
   let expandedParentTxs = new Set(); // 記錄第二層折疊：哪些已平倉買入交易的「賣出子列」是展開狀態
   let renderPortfolioSeq = 0; // 渲染世代計數：背景配息回來時若世代已過期就丟棄，避免覆蓋使用者切換後的新畫面
+  let lastPortfolioCache = null; // 上次完整渲染的持股/報價/交易快照：切換摘要/明細標籤時直接用它秒渲染，不重讀資料庫、不重抓報價
 
   function pnlColorClass(pnl) {
     return pnl > 0 ? 'stock-up' : (pnl < 0 ? 'stock-down' : 'stock-flat');
@@ -22,7 +23,9 @@
     return `<div class="pnl-line ${className} ${pnlColorClass(calc.unrealizedPnL)}"><span class="pnl-label">${label}</span><span class="pnl-val">${value}</span><span class="pnl-pct">${percent}</span></div>`;
   }
 
-  async function renderPortfolio(groupId, force = false) {
+  async function renderPortfolio(groupId, force = false, fromMemory = false) {
+    const memoryCache = (fromMemory && !force && lastPortfolioCache && lastPortfolioCache.groupId === groupId)
+      ? lastPortfolioCache : null;
     const mySeq = ++renderPortfolioSeq;
     if (!window.txDateSortOrder) {
       window.txDateSortOrder = 'desc'; // 預設最近新增的排最前面
@@ -36,11 +39,17 @@
 
     if (!container) return;
 
-    container.innerHTML = '<div class="loading-state">讀取持股資料與最新報價中...</div>';
+    // 同群組已有畫面時不清空顯示「讀取中」，新資料好了原地換掉；只有首次載入/切群組才顯示
+    const hasSameGroupRows = lastPortfolioCache && lastPortfolioCache.groupId === groupId
+      && container.querySelector('.stock-row');
+    if (!memoryCache && !hasSameGroupRows) {
+      container.innerHTML = '<div class="loading-state">讀取持股資料與最新報價中...</div>';
+    }
 
     try {
-      const stocks = await window.StockDB.getStocksByGroup(groupId);
+      const stocks = memoryCache ? memoryCache.stocks : await window.StockDB.getStocksByGroup(groupId);
       if (stocks.length === 0) {
+        lastPortfolioCache = null;
         container.innerHTML = `
           <div class="empty-state">
             <p>此群組目前沒有股票</p>
@@ -60,12 +69,16 @@
       // 背景再抓最新報價原地重渲染，不讓畫面卡在「讀取中」等網路
       let quotes = null;
       let usedCacheQuotes = false;
-      if (!force && window.StockAPI.getCachedQuotesSync) {
-        quotes = window.StockAPI.getCachedQuotesSync(symbols);
-        if (quotes) usedCacheQuotes = true;
-      }
-      if (!quotes) {
-        quotes = await window.StockAPI.fetchBatchQuotes(symbols, force);
+      if (memoryCache) {
+        quotes = memoryCache.quotes;
+      } else {
+        if (!force && window.StockAPI.getCachedQuotesSync) {
+          quotes = window.StockAPI.getCachedQuotesSync(symbols);
+          if (quotes) usedCacheQuotes = true;
+        }
+        if (!quotes) {
+          quotes = await window.StockAPI.fetchBatchQuotes(symbols, force);
+        }
       }
 
       let portfolioItems = [];
@@ -85,14 +98,22 @@
       // ── 並行取得所有股票的交易紀錄 + 字典名稱 ──
       // 優化：配息改為延遲載入（見下方第二階段），此處只用同步快取秒算損益，
       // 讓首屏在報價回來後立刻渲染，不再被每檔 4 次 Yahoo 配息查詢擋住
-      const [allTxsList, allDictStocks] = await Promise.all([
-        Promise.all(stocks.map(s => window.StockDB.getTransactionsByStock(groupId, s.symbol))),
-        Promise.all(stocks.map(s => window.StockDB.getStockFromDictionary(s.symbol)))
-      ]);
       const getDivs = window.StockAPI.getCachedDividendsSync
         ? (sym) => window.StockAPI.getCachedDividendsSync(sym)
         : () => [];
-      const allDividends = stocks.map(s => getDivs(s.symbol));
+      let allTxsList, allDictStocks, allDividends;
+      if (memoryCache) {
+        allTxsList = memoryCache.allTxsList;
+        allDictStocks = memoryCache.allDictStocks;
+        allDividends = stocks.map(s => getDivs(s.symbol)); // 配息同步快取可能已被背景更新，重讀一次（本機、便宜）
+      } else {
+        [allTxsList, allDictStocks] = await Promise.all([
+          Promise.all(stocks.map(s => window.StockDB.getTransactionsByStock(groupId, s.symbol))),
+          Promise.all(stocks.map(s => window.StockDB.getStockFromDictionary(s.symbol)))
+        ]);
+        allDividends = stocks.map(s => getDivs(s.symbol));
+        lastPortfolioCache = { groupId, stocks, quotes, allTxsList, allDictStocks };
+      }
 
       for (let i = 0; i < stocks.length; i++) {
         const stock = stocks[i];
@@ -790,7 +811,7 @@
       // ── 第二階段（背景）：抓最新配息，補算損益後原地更新數字 ──
       // 首屏已用快取配息秒渲染；這裡不重建 DOM，只更新總覽與每列損益，
       // 使用者展開的交易明細、勾選、捲動位置都不會被打斷
-      refreshDividendsInBackground({
+      if (!memoryCache) refreshDividendsInBackground({
         mySeq, groupId, stocks, allTxsList, quotes,
         includeExpenses,
         summaryRealized, summaryUnrealizedWithDividends, summaryUnrealizedWithoutDividends
