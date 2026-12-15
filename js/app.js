@@ -1551,7 +1551,18 @@
         }
       }
 
-      const quotes = await window.StockAPI.fetchBatchQuotes(['t00.TW', 'o00.TWO', 't13.TW', 't17.TW'], force);
+      // JSONP 直連已拿到加權指數時，主流程不要再抓 t00 覆蓋它：
+      // 主流程失敗時會還原舊快取，曾把正確指數蓋成舊日期的數字
+      const indexSymbols = jsonpResult
+        ? ['o00.TWO', 't13.TW', 't17.TW']
+        : ['t00.TW', 'o00.TWO', 't13.TW', 't17.TW'];
+      const quotes = await window.StockAPI.fetchBatchQuotes(indexSymbols, force);
+      if (jsonpResult) {
+        quotes['T00.TW'] = {
+          symbol: 'T00.TW', price: jsonpResult.z, prevClose: jsonpResult.y,
+          change: jsonpResult.change, changePercent: jsonpResult.changePct, source: 'TWSE-JSONP'
+        };
+      }
       
       // 用主流程的資料覆蓋（如果主流程有更完整的資料）
       const mapping = {
