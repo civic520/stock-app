@@ -3923,3 +3923,44 @@ body.force-mobile .stock-row-summary.batch-mode-active .col-batch-check { left: 
 body.force-mobile .stock-table-header.batch-mode-active .col-info,
 body.force-mobile .stock-row-summary.batch-mode-active .col-info { left: 66px !important; }
 body.force-mobile .pnl-line { white-space: nowrap !important; justify-content: flex-end !important; }
+
+/* 手機版凍結欄不透明修正：股價滑到股名下方時不可透出來 */
+@media (max-width: 768px) {
+  .stock-table-header, .stock-row-summary {
+    padding-left: 0 !important;
+    padding-right: 0 !important;
+  }
+  .stock-table-header .col-expand, .stock-row-summary .col-expand,
+  .stock-table-header .col-batch-check, .stock-row-summary .col-batch-check,
+  .stock-table-header .col-info, .stock-row-summary .col-info {
+    background: #0c2319 !important;
+    opacity: 1 !important;
+    z-index: 20 !important;
+  }
+  .stock-row.is-sold-out .col-expand, .stock-row.is-sold-out .col-info {
+    background: #1c2420 !important;
+  }
+  .col-expand { text-align: center !important; }
+  .col-info { padding-left: 4px !important; }
+}
+body.force-mobile .stock-table-header,
+body.force-mobile .stock-row-summary {
+  padding-left: 0 !important;
+  padding-right: 0 !important;
+}
+body.force-mobile .stock-table-header .col-expand,
+body.force-mobile .stock-row-summary .col-expand,
+body.force-mobile .stock-table-header .col-batch-check,
+body.force-mobile .stock-row-summary .col-batch-check,
+body.force-mobile .stock-table-header .col-info,
+body.force-mobile .stock-row-summary .col-info {
+  background: #0c2319 !important;
+  opacity: 1 !important;
+  z-index: 20 !important;
+}
+body.force-mobile .stock-row.is-sold-out .col-expand,
+body.force-mobile .stock-row.is-sold-out .col-info {
+  background: #1c2420 !important;
+}
+body.force-mobile .col-expand { text-align: center !important; }
+body.force-mobile .col-info { padding-left: 4px !important; }
