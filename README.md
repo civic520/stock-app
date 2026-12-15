@@ -1,5 +1,7 @@
 # 台股持股追蹤（stock-app）
 
+目前版本：**v2.0**（2026-12-15）
+
 個人台股／ETF 持股追蹤 PWA。持股與交易資料只存在瀏覽器本機（IndexedDB），不上傳、不進公開倉庫；報價與公開資料由 Vercel Serverless 函數即時抓取。
 
 - 正式版（Vercel）：https://stock-app-pink-sigma.vercel.app
