@@ -419,7 +419,7 @@
     }
   }
 
-  async function refreshPortfolio(force = false, fromMemory = false) {
+  async function refreshPortfolio(force = false, fromMemory = false, localOnly = false) {
     // 編輯持股分頁中：只重讀本機（不抓報價/配息），保持編輯秒開秒存
     if (window.activeSubTab === 'edit' && window.StockPortfolio?.renderEditMode) {
       await window.StockPortfolio.renderEditMode(activeGroupId);
@@ -427,8 +427,8 @@
     }
     // 組合與大盤並行抓取，不再串行等組合渲染完才抓大盤
     await Promise.all([
-      window.StockPortfolio.renderPortfolio(activeGroupId, force, fromMemory),
-      ...(fromMemory ? [] : [updateBroadMarketBadge(force)])
+      window.StockPortfolio.renderPortfolio(activeGroupId, force, fromMemory, localOnly),
+      ...((fromMemory || localOnly) ? [] : [updateBroadMarketBadge(force)])
     ]);
   }
 
@@ -748,8 +748,8 @@
           if (btnToggleView) btnToggleView.textContent = '返回摘要 ←';
         }
         // 切換摘要/明細只是換欄位版式，用上次資料秒渲染，不重讀持股、不重抓報價；
-        // 但剛從編輯持股回來資料可能已改，必須完整重讀
-        refreshPortfolio(false, prevTab !== 'edit');
+        // 剛從編輯持股回來資料可能已改：只重讀本機立即渲染，最新報價背景補上，不卡在編輯頁等網路
+        refreshPortfolio(false, prevTab !== 'edit', prevTab === 'edit');
       }
     };
 
@@ -1134,7 +1134,7 @@
         } else if (tabText.includes('走勢圖')) {
           if (trendGrid) trendGrid.style.display = 'grid';
           if (divBox) divBox.style.display = 'none';
-          drawStockDetailTrend(quote.change > 0);
+          loadStockDetailRealData(symbol, quote);
         } else {
           // 其他功能頁簽模擬提示
           alert(`目前已啟用「${tabText}」模擬分頁`);
@@ -1198,8 +1198,8 @@
       statVolEl.textContent = quote.volume !== '-' ? window.StockUtils.formatNumber(quote.volume, 0) + ' 張' : '-';
     }
     if (statStreakEl) {
-      statStreakEl.textContent = quote.change > 0 ? `連${Math.floor(Math.random() * 3) + 2}漲 → 跌 (▼ 1.39%)` : `連${Math.floor(Math.random() * 3) + 2}跌 → 漲 (▲ 0.85%)`;
-      statStreakEl.className = `status-stat-val ${quote.change > 0 ? 'stock-down' : 'stock-up'}`;
+      statStreakEl.textContent = '-';
+      statStreakEl.className = 'status-stat-val';
     }
 
     // 詳細欄位表格
@@ -1207,172 +1207,312 @@
     if (dgPrice) { dgPrice.textContent = quote.price > 0 ? window.StockUtils.formatNumber(quote.price, 2) : '-'; dgPrice.className = `dg-val font-bold ${priceColorClass}`; }
     if (dgPrev) dgPrev.textContent = formatQuoteText(quote.prevClose);
     if (dgOpen) dgOpen.textContent = formatQuoteText(quote.open);
-    if (dgChangePct) { dgChangePct.textContent = quote.price > 0 ? `${changeSymbol} ${Math.abs(quote.changePercent)}%` : '-'; dgChangePct.className = `dg-val font-bold ${priceColorClass}`; }
+    if (dgChangePct) { dgChangePct.textContent = quote.price > 0 ? `${changeSymbol} ${Math.abs(Number(quote.changePercent || 0)).toFixed(2)}%` : '-'; dgChangePct.className = `dg-val font-bold ${priceColorClass}`; }
     if (dgHigh) dgHigh.textContent = formatQuoteText(quote.high);
     if (dgChange) { dgChange.textContent = quote.price > 0 ? `${changeSymbol} ${window.StockUtils.formatNumber(Math.abs(quote.change), 2)}` : '-'; dgChange.className = `dg-val font-bold ${priceColorClass}`; }
     if (dgLow) dgLow.textContent = formatQuoteText(quote.low);
     if (dgVolume) dgVolume.textContent = quote.volume !== '-' ? window.StockUtils.formatNumber(quote.volume, 0) : '-';
     
-    // 均價/昨量/成交金額/振幅 (隨機模擬使其豐富)
-    const midPrice = quote.price > 0 ? quote.price : 100;
-    if (dgAvg) dgAvg.textContent = window.StockUtils.formatNumber(midPrice * (1 + (Math.random() - 0.5) * 0.01), 2);
-    if (dgPrevVolume) dgPrevVolume.textContent = quote.volume !== '-' ? window.StockUtils.formatNumber(quote.volume * (1 + (Math.random() - 0.5) * 0.3), 0) : '-';
-    if (dgAmount) dgAmount.textContent = quote.volume !== '-' ? window.StockUtils.formatNumber((quote.volume * midPrice * 1000) / 100000000, 2) : '-';
+    // 均價/昨量由 /api/stock-chart 真實資料填入；成交金額無可靠來源，顯示「-」不推算
+    if (dgAvg) dgAvg.textContent = '-';
+    if (dgPrevVolume) dgPrevVolume.textContent = '-';
+    if (dgAmount) dgAmount.textContent = '-';
     if (dgAmplitude) dgAmplitude.textContent = quote.price > 0 ? `${((quote.high - quote.low) / quote.prevClose * 100).toFixed(2)}%` : '-';
 
-    // 委買委賣五檔行情
-    renderFiveBestQuotes(quote.price);
+    // 委買委賣五檔：先清空，等真實資料（證交所 MIS）載入
+    clearFiveBestQuotes();
 
     // 標題走勢圖文字
     document.getElementById('detail-chart-title').textContent = `${name}即時行情`;
     const timeText = quote.time ? (parseInt(quote.time.split(':')[0]) >= 12 ? `下午 ${quote.time}` : `上午 ${quote.time}`) : '';
     document.getElementById('detail-chart-subtitle').textContent = `${timeText} 價 ${quote.price > 0 ? window.StockUtils.formatNumber(quote.price, 2) : '-'} 量(張) ${quote.volume !== '-' ? window.StockUtils.formatNumber(quote.volume, 0) : '-'}`;
 
-    // 繪製走勢圖
-    drawStockDetailTrend(quote.change > 0);
+    // 繪製走勢圖（真實分時資料）並填入均價/昨量/連漲連跌/五檔
+    loadStockDetailRealData(symbol, quote);
   }
 
-  // 渲染五檔委買委賣
-  function renderFiveBestQuotes(currentPrice) {
+  // 個股明細真實資料（/api/stock-chart：Yahoo 分時 + 證交所 MIS 五檔），不模擬
+  const stockDetailCache = {}; // symbol -> { at, data }
+  let stockDetailSeq = 0;
+  let stockChartState = null; // { points, prevClose, selectedIndex } 供查點
+
+  function clearFiveBestQuotes() {
     const tbody = document.getElementById('five-best-body');
-    if (!tbody || !currentPrice || currentPrice <= 0) return;
+    if (tbody) tbody.innerHTML = '<tr><td colspan="4" style="text-align:center;">載入中...</td></tr>';
+    const bidTotal = document.getElementById('five-total-bid-vol');
+    const askTotal = document.getElementById('five-total-ask-vol');
+    if (bidTotal) bidTotal.textContent = '-';
+    if (askTotal) askTotal.textContent = '-';
+    const inPct = document.getElementById('val-in-pct');
+    const outPct = document.getElementById('val-out-pct');
+    if (inPct) inPct.textContent = '-';
+    if (outPct) outPct.textContent = '-';
+  }
 
-    tbody.innerHTML = '';
-    
-    const bidPrices = [];
-    const askPrices = [];
-    
-    // 根據現價以 0.05 或 0.1 價差計算五檔
-    const tick = currentPrice > 100 ? 0.5 : 0.05;
-    for (let i = 1; i <= 5; i++) {
-      bidPrices.push(currentPrice - tick * i);
-      askPrices.push(currentPrice + tick * (i - 1));
+  // 渲染五檔委買委賣（真實資料；內外盤比重以委買/委賣總量計）
+  function renderFiveBestQuotes(fiveBest) {
+    const tbody = document.getElementById('five-best-body');
+    if (!tbody) return;
+    if (!fiveBest || !fiveBest.bids || !fiveBest.asks) {
+      tbody.innerHTML = '<tr><td colspan="4" style="text-align:center;">五檔資料暫時抓不到</td></tr>';
+      return;
     }
-    
-    // 排序：賣五(最高)到賣一，買一到買五(最低)
-    askPrices.reverse(); 
-
+    tbody.innerHTML = '';
     let totalBidVol = 0;
     let totalAskVol = 0;
-
     for (let i = 0; i < 5; i++) {
-      const bidVal = bidPrices[i];
-      const askVal = askPrices[i];
-      
-      const bidVol = Math.floor(Math.random() * 2000) + 10;
-      const askVol = Math.floor(Math.random() * 2000) + 10;
-
-      totalBidVol += bidVol;
-      totalAskVol += askVol;
-
+      const bid = fiveBest.bids[i] || {};
+      const ask = fiveBest.asks[i] || {};
+      totalBidVol += bid.vol || 0;
+      totalAskVol += ask.vol || 0;
       const tr = document.createElement('tr');
       tr.innerHTML = `
-        <td class="five-vol-bid">${window.StockUtils.formatNumber(bidVol, 0)}</td>
-        <td class="stock-down" style="font-weight: 600;">${window.StockUtils.formatNumber(bidVal, 2)}</td>
-        <td class="stock-up" style="font-weight: 600;">${window.StockUtils.formatNumber(askVal, 2)}</td>
-        <td class="five-vol-ask">${window.StockUtils.formatNumber(askVol, 0)}</td>
+        <td class="five-vol-bid">${bid.vol != null ? window.StockUtils.formatNumber(bid.vol, 0) : '-'}</td>
+        <td class="stock-down" style="font-weight: 600;">${bid.price != null ? window.StockUtils.formatNumber(bid.price, 2) : '-'}</td>
+        <td class="stock-up" style="font-weight: 600;">${ask.price != null ? window.StockUtils.formatNumber(ask.price, 2) : '-'}</td>
+        <td class="five-vol-ask">${ask.vol != null ? window.StockUtils.formatNumber(ask.vol, 0) : '-'}</td>
       `;
       tbody.appendChild(tr);
     }
-
-    // 小計
     document.getElementById('five-total-bid-vol').textContent = window.StockUtils.formatNumber(totalBidVol, 0);
     document.getElementById('five-total-ask-vol').textContent = window.StockUtils.formatNumber(totalAskVol, 0);
-
-    // 內外盤比重
-    const inPct = (totalBidVol / (totalBidVol + totalAskVol) * 100).toFixed(2);
-    const outPct = (100 - inPct).toFixed(2);
-    document.getElementById('val-in-pct').textContent = `${inPct}%`;
-    document.getElementById('val-out-pct').textContent = `${outPct}%`;
-    document.querySelector('.bar-in').style.width = `${inPct}%`;
-    document.querySelector('.bar-out').style.width = `${outPct}%`;
+    if (totalBidVol + totalAskVol > 0) {
+      const inPct = (totalBidVol / (totalBidVol + totalAskVol) * 100).toFixed(2);
+      const outPct = (100 - inPct).toFixed(2);
+      document.getElementById('val-in-pct').textContent = `${inPct}%`;
+      document.getElementById('val-out-pct').textContent = `${outPct}%`;
+      document.querySelector('.bar-in').style.width = `${inPct}%`;
+      document.querySelector('.bar-out').style.width = `${outPct}%`;
+    }
   }
 
-  // 繪製個股走勢圖 (Canvas)
-  function drawStockDetailTrend(isUp = false) {
+  function drawStockChartMessage(text) {
+    stockChartState = null;
     const canvas = document.getElementById('stock-trend-canvas');
     if (!canvas) return;
     const ctx = canvas.getContext('2d');
+    ctx.clearRect(0, 0, canvas.width, canvas.height);
+    ctx.fillStyle = '#999';
+    ctx.font = '14px sans-serif';
+    ctx.textAlign = 'center';
+    ctx.fillText(text, canvas.width / 2, canvas.height / 2);
+    ctx.textAlign = 'start';
+  }
+
+  // 繪製個股今日走勢圖（真實分時，含查點標籤）
+  function drawStockDetailTrend(points, prevClose, selectedIndex = -1) {
+    stockChartState = { points, prevClose, selectedIndex };
+    const canvas = document.getElementById('stock-trend-canvas');
+    if (!canvas || !points || points.length < 2) return;
+    const ctx = canvas.getContext('2d');
     const w = canvas.width;
     const h = canvas.height;
-
+    const padTop = 18;
+    const padBottom = 28;
+    const padLeft = 8;
+    const padRight = 8;
     ctx.clearRect(0, 0, w, h);
 
-    // 背景網格線
+    const values = points.map(p => p.v);
+    let min = Math.min(...values);
+    let max = Math.max(...values);
+    if (prevClose > 0) { min = Math.min(min, prevClose); max = Math.max(max, prevClose); }
+    const span = (max - min) || 1;
+    min -= span * 0.08;
+    max += span * 0.08;
+    const toMinutes = (t) => {
+      const parts = String(t).split(':').map(Number);
+      return parts[0] * 60 + (parts[1] || 0);
+    };
+    const xOf = (t) => padLeft + ((toMinutes(t) - 540) / 270) * (w - padLeft - padRight);
+    const yOf = (v) => padTop + ((max - v) / (max - min)) * (h - padTop - padBottom);
+
     ctx.strokeStyle = '#f1f3f5';
     ctx.lineWidth = 1;
     for (let i = 1; i < 5; i++) {
-      const yCoord = (h / 5) * i;
-      ctx.beginPath();
-      ctx.moveTo(0, yCoord);
-      ctx.lineTo(w, yCoord);
-      ctx.stroke();
+      const y = padTop + ((h - padTop - padBottom) / 5) * i;
+      ctx.beginPath(); ctx.moveTo(padLeft, y); ctx.lineTo(w - padRight, y); ctx.stroke();
     }
-
-    // 昨收虛線
-    ctx.strokeStyle = '#999999';
-    ctx.setLineDash([4, 4]);
-    ctx.beginPath();
-    ctx.moveTo(0, h / 2);
-    ctx.lineTo(w, h / 2);
-    ctx.stroke();
-    ctx.setLineDash([]); // 恢復實線
-
-    // 昨收價標籤氣泡
-    ctx.fillStyle = '#666666';
-    ctx.fillRect(w - 50, h / 2 - 10, 48, 20);
-    ctx.fillStyle = '#ffffff';
-    ctx.font = '10px sans-serif';
-    ctx.fillText('昨收', w - 42, h / 2 + 4);
-
-    // 時間標記
     ctx.fillStyle = '#7f8c8d';
     ctx.font = '11px sans-serif';
-    const timeLabels = ['09', '10', '11', '12', '13'];
-    timeLabels.forEach((label, idx) => {
-      const xCoord = (w / (timeLabels.length - 1)) * idx;
-      ctx.fillText(label, Math.max(5, xCoord - 8), h - 10);
+    [['09:00', '09'], ['10:00', '10'], ['11:00', '11'], ['12:00', '12'], ['13:30', '13:30']].forEach(([t, label]) => {
+      ctx.fillText(label, Math.min(w - 34, Math.max(5, xOf(t) - 8)), h - 10);
     });
 
-    // 模擬點位曲線
+    if (prevClose > 0) {
+      ctx.strokeStyle = '#999999';
+      ctx.setLineDash([4, 4]);
+      ctx.beginPath(); ctx.moveTo(padLeft, yOf(prevClose)); ctx.lineTo(w - padRight, yOf(prevClose)); ctx.stroke();
+      ctx.setLineDash([]);
+      ctx.fillStyle = '#666666';
+      ctx.fillRect(w - 50, yOf(prevClose) - 10, 48, 20);
+      ctx.fillStyle = '#ffffff';
+      ctx.font = '10px sans-serif';
+      ctx.fillText('昨收', w - 42, yOf(prevClose) + 4);
+    }
+
+    const last = values[values.length - 1];
+    const isUp = prevClose > 0 ? last >= prevClose : last >= values[0];
+    const lineColor = isUp ? '#d90429' : '#00875a';
     ctx.beginPath();
+    points.forEach((p, i) => {
+      const x = xOf(p.t);
+      const y = yOf(p.v);
+      if (i === 0) ctx.moveTo(x, y); else ctx.lineTo(x, y);
+    });
     ctx.lineWidth = 2;
-    ctx.strokeStyle = isUp ? '#d90429' : '#00875a'; // 順應台股：上漲紅、下跌綠
-
-    const points = [];
-    const steps = 120;
-    let currentVal = h / 2;
-    
-    for (let i = 0; i <= steps; i++) {
-      const x = (w / steps) * i;
-      const trend = isUp ? -0.2 : 0.25;
-      const randomFactor = (Math.random() - 0.5) * 8 + trend;
-      currentVal += randomFactor;
-      currentVal = Math.max(15, Math.min(h - 35, currentVal));
-      points.push({ x, y: currentVal });
-    }
-
-    ctx.beginPath();
-    ctx.moveTo(points[0].x, points[0].y);
-    for (let i = 1; i < points.length; i++) {
-      ctx.lineTo(points[i].x, points[i].y);
-    }
+    ctx.strokeStyle = lineColor;
     ctx.stroke();
-
-    // 漸層填滿
-    ctx.lineTo(w, h - 25);
-    ctx.lineTo(0, h - 25);
+    ctx.lineTo(xOf(points[points.length - 1].t), h - padBottom);
+    ctx.lineTo(xOf(points[0].t), h - padBottom);
     ctx.closePath();
     const gradient = ctx.createLinearGradient(0, 0, 0, h);
-    if (isUp) {
-      gradient.addColorStop(0, 'rgba(217, 4, 41, 0.1)');
-      gradient.addColorStop(1, 'rgba(217, 4, 41, 0.0)');
-    } else {
-      gradient.addColorStop(0, 'rgba(0, 135, 90, 0.1)');
-      gradient.addColorStop(1, 'rgba(0, 135, 90, 0.0)');
-    }
+    gradient.addColorStop(0, isUp ? 'rgba(217, 4, 41, 0.1)' : 'rgba(0, 135, 90, 0.1)');
+    gradient.addColorStop(1, isUp ? 'rgba(217, 4, 41, 0.0)' : 'rgba(0, 135, 90, 0.0)');
     ctx.fillStyle = gradient;
     ctx.fill();
+
+    ctx.fillStyle = '#05140d';
+    ctx.font = '11px sans-serif';
+    ctx.fillText(window.StockUtils.formatNumber(Math.max(...values), 2), padLeft + 2, padTop - 5);
+    ctx.fillText(window.StockUtils.formatNumber(Math.min(...values), 2), padLeft + 2, h - padBottom + 14);
+
+    if (selectedIndex >= 0 && selectedIndex < points.length) {
+      const p = points[selectedIndex];
+      const x = xOf(p.t);
+      const y = yOf(p.v);
+      ctx.strokeStyle = '#8a7a4a';
+      ctx.lineWidth = 1;
+      ctx.setLineDash([4, 4]);
+      ctx.beginPath(); ctx.moveTo(x, padTop); ctx.lineTo(x, h - padBottom); ctx.stroke();
+      ctx.setLineDash([]);
+      ctx.beginPath();
+      ctx.arc(x, y, 5, 0, Math.PI * 2);
+      ctx.fillStyle = lineColor;
+      ctx.fill();
+      ctx.lineWidth = 2;
+      ctx.strokeStyle = '#fff';
+      ctx.stroke();
+      const lines = [`${String(p.t).slice(0, 5)}  ${window.StockUtils.formatNumber(p.v, 2)}`];
+      if (prevClose > 0) {
+        const diff = p.v - prevClose;
+        lines.push(`${diff >= 0 ? '▲' : '▼'} ${window.StockUtils.formatNumber(Math.abs(diff), 2)} (${window.StockUtils.formatPercent(diff / prevClose * 100)})`);
+      }
+      ctx.font = 'bold 12px sans-serif';
+      const boxW = Math.max(...lines.map(line => ctx.measureText(line).width)) + 16;
+      const boxH = lines.length * 17 + 10;
+      let boxX = x + 10;
+      if (boxX + boxW > w - padRight) boxX = x - boxW - 10;
+      let boxY = y - boxH - 10;
+      if (boxY < padTop) boxY = y + 12;
+      ctx.fillStyle = 'rgba(5, 20, 13, 0.88)';
+      ctx.beginPath();
+      if (ctx.roundRect) ctx.roundRect(boxX, boxY, boxW, boxH, 6); else ctx.rect(boxX, boxY, boxW, boxH);
+      ctx.fill();
+      ctx.fillStyle = '#fff';
+      lines.forEach((line, i) => ctx.fillText(line, boxX + 8, boxY + 20 + i * 17));
+    }
+  }
+
+  function bindStockChartInteraction() {
+    const canvas = document.getElementById('stock-trend-canvas');
+    if (!canvas || canvas.dataset.interactionBound) return;
+    canvas.dataset.interactionBound = '1';
+    const selectAt = (event) => {
+      if (!stockChartState || !stockChartState.points.length) return;
+      const rect = canvas.getBoundingClientRect();
+      if (!rect.width) return;
+      const x = (event.clientX - rect.left) * (canvas.width / rect.width);
+      const minutes = 540 + ((x - 8) / (canvas.width - 16)) * 270;
+      const toMinutes = (t) => {
+        const parts = String(t).split(':').map(Number);
+        return parts[0] * 60 + (parts[1] || 0);
+      };
+      let nearest = 0;
+      let bestDiff = Infinity;
+      stockChartState.points.forEach((p, i) => {
+        const diff = Math.abs(toMinutes(p.t) - minutes);
+        if (diff < bestDiff) { bestDiff = diff; nearest = i; }
+      });
+      if (nearest !== stockChartState.selectedIndex) {
+        drawStockDetailTrend(stockChartState.points, stockChartState.prevClose, nearest);
+      }
+    };
+    canvas.addEventListener('pointerdown', selectAt);
+    canvas.addEventListener('pointermove', (event) => {
+      if (event.pointerType === 'mouse' || event.buttons > 0) selectAt(event);
+    });
+    canvas.addEventListener('pointerleave', (event) => {
+      if (event.pointerType === 'mouse' && stockChartState) {
+        drawStockDetailTrend(stockChartState.points, stockChartState.prevClose, -1);
+      }
+    });
+  }
+
+  async function loadStockDetailRealData(symbol, quote) {
+    bindStockChartInteraction();
+    const seq = ++stockDetailSeq;
+    const code = String(symbol).split('.')[0];
+    const apply = (data) => {
+      if (seq !== stockDetailSeq) return;
+      const prevClose = data.prevClose || parseFloat(quote.prevClose) || 0;
+      if (data.points && data.points.length >= 2) drawStockDetailTrend(data.points, prevClose);
+      else drawStockChartMessage('今日走勢資料暫時抓不到');
+      renderFiveBestQuotes(data.fiveBest);
+      const dgAvg = document.getElementById('dg-avg');
+      if (dgAvg) dgAvg.textContent = data.vwap ? window.StockUtils.formatNumber(data.vwap, 2) : '-';
+      const dgPrevVolume = document.getElementById('dg-prev-volume');
+      if (dgPrevVolume) dgPrevVolume.textContent = data.prevVolume ? window.StockUtils.formatNumber(data.prevVolume, 0) : '-';
+      const streakEl = document.getElementById('detail-stat-streak');
+      if (streakEl && data.streak) {
+        streakEl.textContent = data.streak.dir > 0 ? `連漲 ${data.streak.days} 天`
+          : data.streak.dir < 0 ? `連跌 ${data.streak.days} 天` : '平盤';
+        streakEl.className = `status-stat-val ${data.streak.dir > 0 ? 'stock-up' : data.streak.dir < 0 ? 'stock-down' : ''}`;
+      }
+    };
+    const cached = stockDetailCache[code];
+    if (cached && Date.now() - cached.at < 60000) { apply(cached.data); return; }
+    if (!cached) drawStockChartMessage('走勢資料載入中...');
+    try {
+      const r = await fetch(`/api/stock-chart?symbol=${encodeURIComponent(code)}`);
+      if (!r.ok) throw new Error('stock-chart ' + r.status);
+      const data = await r.json();
+      stockDetailCache[code] = { at: Date.now(), data };
+      apply(data);
+    } catch (e) {
+      // GitHub Pages 備援：經 Proxy 直抓 Yahoo 分時（無五檔，五檔顯示抓不到）
+      try {
+        const url = `https://query1.finance.yahoo.com/v8/finance/chart/${code}.TW?interval=1m&range=1d`;
+        const j = await window.StockAPI.fetchWithProxyFallback(url, (json) => json && json.chart && Array.isArray(json.chart.result));
+        const result = j.chart.result[0];
+        const q = (result.indicators && result.indicators.quote && result.indicators.quote[0]) || {};
+        const points = [];
+        let pv = 0, vol = 0;
+        (result.timestamp || []).forEach((ts, i) => {
+          const close = q.close && q.close[i];
+          if (!Number.isFinite(close) || close <= 0) return;
+          const d = new Date((ts + 8 * 3600) * 1000);
+          points.push({ t: `${String(d.getUTCHours()).padStart(2, '0')}:${String(d.getUTCMinutes()).padStart(2, '0')}`, v: Number(close.toFixed(2)) });
+          const v = (q.volume && q.volume[i]) || 0;
+          if (v > 0) { pv += close * v; vol += v; }
+        });
+        if (points.length < 2) throw new Error('走勢資料不足');
+        const data = {
+          points,
+          prevClose: Number(result.meta && (result.meta.chartPreviousClose || result.meta.previousClose)) || null,
+          vwap: vol > 0 ? Number((pv / vol).toFixed(2)) : null,
+          prevVolume: null, streak: null, fiveBest: null,
+        };
+        stockDetailCache[code] = { at: Date.now(), data };
+        apply(data);
+      } catch (e2) {
+        console.warn('[StockChart] 個股走勢抓取失敗:', e.message, e2.message);
+        if (seq === stockDetailSeq && !cached) {
+          drawStockChartMessage('今日走勢資料暫時抓不到');
+          renderFiveBestQuotes(null);
+        }
+      }
+    }
   }
 
   // 關閉個股主要資料分頁並返回自選股
@@ -1399,93 +1539,40 @@
     tbody.innerHTML = '<tr><td colspan="9" style="text-align: center; padding: 20px;">正在讀取歷年股利分配數據...</td></tr>';
 
     let dividends = [];
-    
-    // 試圖由 Yahoo Finance 抓取歷史配息 (使用 v8 chart 取得歷史 dividend)
-    let hasLoadedOnline = false;
+
+    // 真實歷年配息：優先 /api/dividends（伺服器端抓 Yahoo）；抓不到就顯示暫無資料，不模擬
     try {
-      const lookupSymbol = symbol.toUpperCase().includes('.') ? symbol.toUpperCase() : `${symbol.toUpperCase()}.TW`;
-      // 取得長達 15 年的歷史數據以解析 dividend
-      const chartUrl = `https://query1.finance.yahoo.com/v8/finance/chart/${lookupSymbol}?interval=1mo&range=15y&events=div&_=${Date.now()}`;
-      // 直接呼叫直連或 Proxy Fallback 取得
-      const resData = await window.StockAPI.fetchWithProxyFallback(chartUrl);
-      const divEvents = resData.chart?.result?.[0]?.events?.dividends;
-      
-      if (divEvents && Object.keys(divEvents).length > 0) {
-        // 解析並按年度群組或分派
-        const list = Object.values(divEvents).map(e => {
-          const dObj = new Date(e.date * 1000);
-          return {
-            year: dObj.getFullYear(),
-            dateStr: dObj.toISOString().split('T')[0].replace(/-/g, '/'),
-            amount: Number(e.amount)
-          };
-        });
-
-        // 依時間排序
-        list.sort((a, b) => b.year - a.year || b.dateStr.localeCompare(a.dateStr));
-
-        // 轉換為我們政策表的格式
-        dividends = list.map(item => {
-          const yieldPct = currentPrice > 0 ? (item.amount / currentPrice * 100).toFixed(2) : '-';
-          return {
-            payYear: item.year.toString(),
-            period: `${item.year}H1`,
-            cash: item.amount.toFixed(2),
-            stock: '-',
-            yield: yieldPct + '%',
-            prevClose: (currentPrice * (1 + (Math.random() - 0.5) * 0.2)).toFixed(2),
-            exDate: item.dateStr,
-            exStockDate: '-',
-            payDate: new Date(new Date(item.dateStr).getTime() + 30 * 24 * 60 * 60 * 1000).toISOString().split('T')[0].replace(/-/g, '/')
-          };
-        });
-        hasLoadedOnline = true;
-      }
+      const code = String(symbol).split('.')[0].toUpperCase();
+      const r = await fetch(`/api/dividends?symbol=${encodeURIComponent(code)}`);
+      if (!r.ok) throw new Error('dividends ' + r.status);
+      const j = await r.json();
+      const list = (j.dividends || [])
+        .filter(d => d.date && Number(d.amount) > 0)
+        .sort((a, b) => b.date.localeCompare(a.date));
+      let lastYear = '';
+      dividends = list.map(item => {
+        const [y, m] = item.date.split('-');
+        const amount = Number(item.amount);
+        const row = {
+          payYear: y === lastYear ? '' : y,
+          period: `${y}${Number(m) <= 6 ? 'H1' : 'H2'}`,
+          cash: amount.toFixed(2),
+          stock: '-',
+          yield: currentPrice > 0 ? (amount / currentPrice * 100).toFixed(2) + '%' : '-',
+          prevClose: '-',
+          exDate: item.date.replace(/-/g, '/'),
+          exStockDate: '-',
+          payDate: '-',
+        };
+        lastYear = y;
+        return row;
+      });
     } catch (e) {
-      console.warn('[Dividend] 抓取線上股利失敗，改用智能演算法模擬預測：', e.message);
+      console.warn('[Dividend] 歷年配息抓取失敗:', e.message);
     }
-
-    // 若線上獲取失敗，改用智能擬真公式模擬（例如：依股價水位及高殖利率屬性生成合乎台股常態的配息）
-    if (!hasLoadedOnline || dividends.length === 0) {
-      const priceVal = currentPrice > 0 ? currentPrice : 100;
-      // 0050.TW 類低殖利率/高成長，或 0056/00878 高殖利率
-      const isHighYield = symbol.startsWith('0056') || symbol.startsWith('00878') || symbol.startsWith('00919');
-      const yieldBase = isHighYield ? 0.07 : 0.035;
-      
-      const startYear = 2026;
-      for (let y = startYear; y >= 2016; y--) {
-        const factor = 1 + (Math.random() - 0.5) * 0.15;
-        const totalYearCash = priceVal * yieldBase * factor;
-        const yieldPct = (totalYearCash / priceVal * 100).toFixed(2);
-        
-        // 配息分兩次 (H1 / H2)
-        const cash1 = Number((totalYearCash / 2).toFixed(2));
-        const cash2 = Number((totalYearCash - cash1).toFixed(2));
-
-        dividends.push({
-          payYear: y.toString(),
-          period: `${y}H2`,
-          cash: cash1.toFixed(2),
-          stock: '-',
-          yield: (yieldPct / 2).toFixed(2) + '%',
-          prevClose: (priceVal * (1 + (Math.random() - 0.5) * 0.1)).toFixed(2),
-          exDate: `${y}/07/18`,
-          exStockDate: '-',
-          payDate: `${y}/08/18`
-        });
-
-        dividends.push({
-          payYear: '',
-          period: `${y}H1`,
-          cash: cash2.toFixed(2),
-          stock: '-',
-          yield: (yieldPct / 2).toFixed(2) + '%',
-          prevClose: (priceVal * (1 + (Math.random() - 0.5) * 0.1)).toFixed(2),
-          exDate: `${y}/01/22`,
-          exStockDate: '-',
-          payDate: `${y}/02/25`
-        });
-      }
+    if (!dividends.length) {
+      tbody.innerHTML = '<tr><td colspan="9" style="text-align: center; padding: 20px;">歷年配息資料暫時抓不到</td></tr>';
+      return;
     }
 
     // 渲染表格
@@ -1524,12 +1611,12 @@
     });
 
     // 更新資訊橫列
-    const streakYears = dividends.filter(d => d.payYear !== '').length;
-    const avgYield = countYield5y > 0 ? (sumYield5y / 2).toFixed(2) : '3.64'; // H1+H2 年化
+    const streakYears = new Set(dividends.map(d => d.period.substring(0, 4))).size;
+    const avgYield = countYield5y > 0 ? (sumYield5y / 5).toFixed(2) : '-'; // 近5年各期殖利率加總/5（以現價計）
 
     document.getElementById('div-streak-years').textContent = streakYears;
     document.getElementById('div-total-cash').textContent = totalCashSum.toFixed(2);
-    document.getElementById('div-avg-yield').textContent = avgYield + '%';
+    document.getElementById('div-avg-yield').textContent = avgYield === '-' ? '-' : avgYield + '%';
 
     // 繪製歷年分配長條圖 (Canvas)
     drawDividendBarChart(dividends);
