@@ -431,6 +431,154 @@
     ]);
   }
 
+  // ============================================================
+  // 大盤今日走勢圖（真實資料：證交所每5秒指數統計 MI_5MINS_INDEX）
+  // ============================================================
+  const marketChartCache = {}; // indexId -> { at, points, date }
+  let marketChartSeq = 0;
+  const MARKET_CHART_INDEX = { 'idx-tse': 'tse', 'idx-elec': 'elec', 'idx-fin': 'fin' };
+  const MARKET_CHART_FIELD = {
+    tse: '發行量加權股價指數',
+    elec: '電子類指數',
+    fin: '金融保險類指數',
+  };
+
+  function drawMarketChartMessage(text) {
+    const canvas = document.getElementById('market-trend-canvas');
+    if (!canvas) return;
+    const ctx = canvas.getContext('2d');
+    ctx.clearRect(0, 0, canvas.width, canvas.height);
+    ctx.fillStyle = '#999';
+    ctx.font = '14px sans-serif';
+    ctx.textAlign = 'center';
+    ctx.fillText(text, canvas.width / 2, canvas.height / 2);
+    ctx.textAlign = 'start';
+  }
+
+  function drawMarketTrendPoints(points, prevClose) {
+    const canvas = document.getElementById('market-trend-canvas');
+    if (!canvas || !points || points.length < 2) return;
+    const ctx = canvas.getContext('2d');
+    const w = canvas.width;
+    const h = canvas.height;
+    const padTop = 18;
+    const padBottom = 28;
+    const padLeft = 8;
+    const padRight = 8;
+    ctx.clearRect(0, 0, w, h);
+
+    const values = points.map(p => p.v);
+    let min = Math.min(...values);
+    let max = Math.max(...values);
+    if (prevClose > 0) { min = Math.min(min, prevClose); max = Math.max(max, prevClose); }
+    const span = (max - min) || 1;
+    min -= span * 0.08;
+    max += span * 0.08;
+
+    const toMinutes = (t) => {
+      const parts = String(t).split(':').map(Number);
+      return parts[0] * 60 + (parts[1] || 0);
+    };
+    const xOf = (t) => padLeft + ((toMinutes(t) - 540) / (810 - 540)) * (w - padLeft - padRight);
+    const yOf = (v) => padTop + ((max - v) / (max - min)) * (h - padTop - padBottom);
+
+    ctx.strokeStyle = '#e9dec4';
+    ctx.lineWidth = 1;
+    for (let i = 1; i < 5; i++) {
+      const y = padTop + ((h - padTop - padBottom) / 5) * i;
+      ctx.beginPath(); ctx.moveTo(padLeft, y); ctx.lineTo(w - padRight, y); ctx.stroke();
+    }
+    ctx.fillStyle = '#05140d';
+    ctx.font = 'bold 11px sans-serif';
+    [['09:00', '09'], ['10:00', '10'], ['11:00', '11'], ['12:00', '12'], ['13:30', '13:30']].forEach(([t, label]) => {
+      ctx.fillText(label, Math.min(w - 34, Math.max(5, xOf(t) - 8)), h - 10);
+    });
+
+    if (prevClose > 0) {
+      ctx.strokeStyle = '#b8a888';
+      ctx.setLineDash([5, 4]);
+      ctx.beginPath(); ctx.moveTo(padLeft, yOf(prevClose)); ctx.lineTo(w - padRight, yOf(prevClose)); ctx.stroke();
+      ctx.setLineDash([]);
+    }
+
+    const last = values[values.length - 1];
+    const isUp = prevClose > 0 ? last >= prevClose : last >= values[0];
+    const lineColor = isUp ? '#d90429' : '#00875a';
+
+    ctx.beginPath();
+    points.forEach((p, i) => {
+      const x = xOf(p.t);
+      const y = yOf(p.v);
+      if (i === 0) ctx.moveTo(x, y); else ctx.lineTo(x, y);
+    });
+    ctx.lineWidth = 2.5;
+    ctx.strokeStyle = lineColor;
+    ctx.stroke();
+
+    ctx.lineTo(xOf(points[points.length - 1].t), h - padBottom);
+    ctx.lineTo(xOf(points[0].t), h - padBottom);
+    ctx.closePath();
+    const gradient = ctx.createLinearGradient(0, 0, 0, h);
+    gradient.addColorStop(0, isUp ? 'rgba(217, 4, 41, 0.15)' : 'rgba(0, 135, 90, 0.15)');
+    gradient.addColorStop(1, isUp ? 'rgba(217, 4, 41, 0.0)' : 'rgba(0, 135, 90, 0.0)');
+    ctx.fillStyle = gradient;
+    ctx.fill();
+
+    ctx.fillStyle = '#05140d';
+    ctx.font = '11px sans-serif';
+    ctx.fillText(window.StockUtils.formatNumber(Math.max(...values), 2), padLeft + 2, padTop - 5);
+    ctx.fillText(window.StockUtils.formatNumber(Math.min(...values), 2), padLeft + 2, h - padBottom + 14);
+  }
+
+  async function fetchMarketChartPoints(indexKey) {
+    // Vercel 版優先打 /api/market-chart（伺服器端抓證交所）
+    try {
+      const r = await fetch(`/api/market-chart?index=${indexKey}`);
+      if (r.ok) {
+        const j = await r.json();
+        if (j.points && j.points.length >= 2) return j;
+      }
+    } catch (e) { /* 退回 Proxy 直抓證交所 */ }
+    // GitHub Pages 版備援：經 Proxy 抓證交所官方端點（只抓今天）
+    const now = new Date(Date.now() + 8 * 60 * 60 * 1000);
+    const date = `${now.getUTCFullYear()}${String(now.getUTCMonth() + 1).padStart(2, '0')}${String(now.getUTCDate()).padStart(2, '0')}`;
+    const url = `https://www.twse.com.tw/exchangeReport/MI_5MINS_INDEX?response=json&date=${date}`;
+    const data = await window.StockAPI.fetchWithProxyFallback(url, (json) => json && json.stat === 'OK' && Array.isArray(json.data));
+    const col = (data.fields || []).indexOf(MARKET_CHART_FIELD[indexKey]);
+    if (col < 0) throw new Error('欄位不存在');
+    const rows = data.data
+      .map(row => ({ t: row[0], v: parseFloat(String(row[col]).replace(/,/g, '')) }))
+      .filter(p => p.t && Number.isFinite(p.v) && p.v > 0);
+    const points = rows.filter((_, i) => i % 12 === 0 || i === rows.length - 1);
+    if (points.length < 2) throw new Error('走勢資料不足');
+    return { date: data.date || date, points };
+  }
+
+  async function loadMarketTrendChart(indexId) {
+    const seq = ++marketChartSeq;
+    const indexKey = MARKET_CHART_INDEX[indexId];
+    if (!indexKey) {
+      drawMarketChartMessage('櫃買指數今日走勢暫無資料來源');
+      return;
+    }
+    const cached = marketChartCache[indexId];
+    const prevClose = parseFloat(String((idxData[indexId] || {}).prev || '').replace(/,/g, '')) || 0;
+    if (cached && Date.now() - cached.at < 60000) {
+      drawMarketTrendPoints(cached.points, prevClose);
+      return;
+    }
+    if (!cached) drawMarketChartMessage('走勢資料載入中...');
+    try {
+      const result = await fetchMarketChartPoints(indexKey);
+      if (seq !== marketChartSeq) return;
+      marketChartCache[indexId] = { at: Date.now(), points: result.points, date: result.date };
+      drawMarketTrendPoints(result.points, prevClose);
+    } catch (e) {
+      console.warn('[MarketChart] 走勢抓取失敗:', e.message);
+      if (seq === marketChartSeq && !cached) drawMarketChartMessage('今日走勢資料暫時抓不到');
+    }
+  }
+
   function bindHeaderActions() {
     // 1. 群組管理按鈕
     const addGroupBtn = document.getElementById('btn-add-group');
@@ -490,7 +638,7 @@
       if (tabName === 'market') {
         if (marketContainer) marketContainer.style.display = 'block';
         if (btnToggleView) btnToggleView.textContent = '前往摘要 →';
-        drawMarketTrendChart();
+        loadMarketTrendChart(document.querySelector('.index-card.active')?.id || 'idx-tse');
       } else if (tabName === 'history') {
         if (historyContainer) historyContainer.style.display = 'block';
         if (btnToggleView) btnToggleView.textContent = '前往摘要 →';
@@ -579,87 +727,10 @@
           if (marketLowVal) marketLowVal.textContent = d.low;
           if (marketPrevVal) marketPrevVal.textContent = d.prev;
 
-          drawMarketTrendChart(d.isUp);
+          loadMarketTrendChart(card.id);
         }
       });
     });
-
-    // 繪製模擬走勢圖
-    function drawMarketTrendChart(isUp) {
-      const canvas = document.getElementById('market-trend-canvas');
-      if (!canvas) return;
-      const ctx = canvas.getContext('2d');
-      const w = canvas.width;
-      const h = canvas.height;
-
-      ctx.clearRect(0, 0, w, h);
-
-      if (isUp === null || isUp === undefined) {
-        ctx.fillStyle = '#999';
-        ctx.font = '14px sans-serif';
-        ctx.textAlign = 'center';
-        ctx.fillText('等待資料...', w / 2, h / 2);
-        ctx.textAlign = 'start';
-        return;
-      }
-
-      ctx.strokeStyle = '#e9dec4';
-      ctx.lineWidth = 1;
-      for (let i = 1; i < 5; i++) {
-        const yCoord = (h / 5) * i;
-        ctx.beginPath();
-        ctx.moveTo(0, yCoord);
-        ctx.lineTo(w, yCoord);
-        ctx.stroke();
-      }
-
-      ctx.fillStyle = '#05140d';
-      ctx.font = 'bold 11px sans-serif';
-      const timeLabels = ['09', '10', '11', '12', '13'];
-      timeLabels.forEach((label, idx) => {
-        const xCoord = (w / (timeLabels.length - 1)) * idx;
-        ctx.fillText(label, Math.max(5, xCoord - 8), h - 10);
-      });
-
-      ctx.beginPath();
-      ctx.lineWidth = 2.5;
-      ctx.strokeStyle = isUp ? '#d90429' : '#00875a';
-
-      const points = [];
-      const steps = 100;
-      let currentVal = h / 2;
-
-      for (let i = 0; i <= steps; i++) {
-        const x = (w / steps) * i;
-        const trend = isUp ? -0.3 : 0.45;
-        const randomFactor = (Math.random() - 0.5) * 12 + trend;
-        currentVal += randomFactor;
-
-        currentVal = Math.max(20, Math.min(h - 40, currentVal));
-        points.push({ x, y: currentVal });
-      }
-
-      ctx.beginPath();
-      ctx.moveTo(points[0].x, points[0].y);
-      for (let i = 1; i < points.length; i++) {
-        ctx.lineTo(points[i].x, points[i].y);
-      }
-      ctx.stroke();
-
-      ctx.lineTo(w, h - 25);
-      ctx.lineTo(0, h - 25);
-      ctx.closePath();
-      const gradient = ctx.createLinearGradient(0, 0, 0, h);
-      if (isUp) {
-        gradient.addColorStop(0, 'rgba(217, 4, 41, 0.15)');
-        gradient.addColorStop(1, 'rgba(217, 4, 41, 0.0)');
-      } else {
-        gradient.addColorStop(0, 'rgba(0, 135, 90, 0.15)');
-        gradient.addColorStop(1, 'rgba(0, 135, 90, 0.0)');
-      }
-      ctx.fillStyle = gradient;
-      ctx.fill();
-    }
 
     // 3. 動作鏈結按鈕 (開啟/關閉新增股票 Modal)
     const linkAddStock = document.getElementById('link-add-stock');
@@ -1648,6 +1719,7 @@
           if (marketLowVal) marketLowVal.textContent = d.low;
           if (marketPrevVal) marketPrevVal.textContent = d.prev;
         }
+        if (window.activeSubTab === 'market') loadMarketTrendChart(key);
       }
     } catch (e) {
       console.warn('[BroadMarket] 抓取即時大盤失敗：', e.message);
