@@ -846,6 +846,15 @@
 
     console.log(`[API] 查詢配息歷史: ${sym}`);
 
+    // Vercel 版優先打 /api/dividends（伺服器端抓 Yahoo），失敗才走 Proxy 備援
+    try {
+      const r = await fetch(`/api/dividends?symbol=${encodeURIComponent(sym)}`);
+      if (r.ok) {
+        const j = await r.json();
+        if (j.dividends && j.dividends.length) return j.dividends;
+      }
+    } catch (e) { console.warn('[API] /api/dividends 失敗，走 Proxy:', e.message); }
+
     for (const host of yahooHosts) {
       for (const range of ranges) {
         const targetUrl = `https://${host}/v8/finance/chart/${sym}?interval=1d&range=${range}&events=div&_=${Date.now()}`;
@@ -906,7 +915,7 @@
 
     try {
       const data = await fetchStockDividends(sym);
-      localStorage.setItem(cacheKey, JSON.stringify({
+      if (data.length) localStorage.setItem(cacheKey, JSON.stringify({
         data,
         timestamp: Date.now()
       }));
