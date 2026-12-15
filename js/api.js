@@ -466,7 +466,9 @@
       });
     }
 
-    const symbolsToFetch = normalized.filter(sym => !(results[sym] && results[sym].price > 0));
+    const symbolsToFetch = useCacheOnly
+      ? [] // 收盤後不走 TWSE/Fugle/Yahoo 慢備援鏈，缺的檔由結尾回離線佔位
+      : normalized.filter(sym => !(results[sym] && results[sym].price > 0));
 
     if (symbolsToFetch.length > 0) {
       // 先透過 TWSE 查詢所有代號（包含大盤指數），TWSE JSONP 也支援 tse_t00.tw 等指數
@@ -970,6 +972,20 @@
     return results;
   }
 
+  // 部分快取同步讀取：缺哪檔就少哪檔，不因一檔缺快取整批等網路
+  function getCachedQuotesPartial(symbols) {
+    const results = {};
+    for (const s of symbols || []) {
+      let sym = s.toUpperCase().trim();
+      if (!sym.includes('.')) sym = `${sym}.TW`;
+      try {
+        const parsed = JSON.parse(localStorage.getItem(`cached_quote_${sym}`));
+        if (parsed && parsed.price > 0) { parsed.offline = true; results[sym] = parsed; }
+      } catch (e) { /* 該檔無快取，略過 */ }
+    }
+    return results;
+  }
+
   // 同步讀配息快取（portfolio 首屏秒算損益用；舊版有引用但未定義/匯出）
   function getCachedDividendsSync(symbol) {
     let sym = symbol.toUpperCase().trim();
@@ -1002,6 +1018,7 @@
     fetchStockQuote: fetchSingleStockQuote,
     fetchBatchQuotes,
     getCachedQuotesSync,
+    getCachedQuotesPartial,
     getCachedDividendsSync,
     searchStock,
     initializeLocalStockDictionary,
