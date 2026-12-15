@@ -23,7 +23,7 @@
     return `<div class="pnl-line ${className} ${pnlColorClass(calc.unrealizedPnL)}"><span class="pnl-label">${label}</span><span class="pnl-val">${value}</span><span class="pnl-pct">${percent}</span></div>`;
   }
 
-  async function renderPortfolio(groupId, force = false, fromMemory = false) {
+  async function renderPortfolio(groupId, force = false, fromMemory = false, localOnly = false) {
     const memoryCache = (fromMemory && !force && lastPortfolioCache && lastPortfolioCache.groupId === groupId)
       ? lastPortfolioCache : null;
     const mySeq = ++renderPortfolioSeq;
@@ -71,6 +71,11 @@
       let usedCacheQuotes = false;
       if (memoryCache) {
         quotes = memoryCache.quotes;
+      } else if (localOnly) {
+        // 離開編輯持股：只讀本機持股/交易 + 快取報價立即渲染，不等網路；
+        // 最新報價由下方背景更新補上，畫面不會卡在編輯頁
+        quotes = (window.StockAPI.getCachedQuotesSync && window.StockAPI.getCachedQuotesSync(symbols))
+          || (lastPortfolioCache && lastPortfolioCache.groupId === groupId ? lastPortfolioCache.quotes : {});
       } else {
         if (!force && window.StockAPI.getCachedQuotesSync) {
           quotes = window.StockAPI.getCachedQuotesSync(symbols);
@@ -819,7 +824,7 @@
       }).catch(e => console.warn('[Dividend BG] 背景更新失敗:', e.message));
 
       // 用快取秒渲染後，背景抓最新報價再重渲染一次（force 跳過快取）
-      if (usedCacheQuotes && mySeq === renderPortfolioSeq) {
+      if ((usedCacheQuotes || localOnly) && mySeq === renderPortfolioSeq) {
         setTimeout(() => {
           if (mySeq === renderPortfolioSeq) {
             renderPortfolio(groupId, true).catch(e => console.warn('[Quote BG] 背景報價更新失敗:', e.message));
@@ -1098,7 +1103,7 @@
 
     try {
       const stocks = await window.StockDB.getStocksByGroup(groupId);
-      if (mySeq !== editModeSeq) return;
+      if (mySeq !== editModeSeq || window.activeSubTab !== 'edit') return;
 
       if (stocks.length === 0) {
         editExpandedStocks.clear();
@@ -1115,7 +1120,7 @@
         Promise.all(stocks.map(s => window.StockDB.getTransactionsByStock(groupId, s.symbol))),
         Promise.all(stocks.map(s => window.StockDB.getStockFromDictionary(s.symbol)))
       ]);
-      if (mySeq !== editModeSeq) return;
+      if (mySeq !== editModeSeq || window.activeSubTab !== 'edit') return;
 
       container.innerHTML = '';
 
