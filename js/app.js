@@ -2099,8 +2099,13 @@
       // 儲存 JSONP 直連的結果，做為 fetchBatchQuotes 失敗時的備份
       let jsonpResult = null;
 
+      // 收盤後且四個指數快取已是收盤後資料：跳過 JSONP 直連（MIS 無 JSONP 包裝，
+      // 每次都要等滿逾時），下方 fetchBatchQuotes 會直接用本機快取、不連網
+      const indexCacheFresh = !force && window.StockAPI.isMarketOpen && !window.StockAPI.isMarketOpen()
+        && window.StockAPI.hasFreshQuoteCache(['t00.TW', 'o00.TWO', 't13.TW', 't17.TW']);
+
       // 直接透過 TWSE JSONP 查詢加權指數 (tse_t00.tw)，更穩定快速
-      if (typeof window.StockAPI.fetchTWSEViaJSONP === 'function') {
+      if (!indexCacheFresh && typeof window.StockAPI.fetchTWSEViaJSONP === 'function') {
         try {
           const twseData = await window.StockAPI.fetchTWSEViaJSONP('tse_t00.tw', 5000);
           if (twseData && Array.isArray(twseData.msgArray) && twseData.msgArray.length > 0) {
