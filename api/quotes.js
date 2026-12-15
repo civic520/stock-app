@@ -1,7 +1,12 @@
 // Vercel Serverless Function：伺服器端抓證交所 MIS（比照 Muse 空間版），
 // 按「立即更新」當下抓最新報價；CDN 快取 30 秒避免打爆證交所。
 export default async function handler(req, res) {
-  const codes = 'tse_t00.tw|otc_o00.tw|tse_t13.tw|tse_t17.tw|tse_0050.tw|tse_0056.tw|tse_00878.tw|tse_00919.tw|tse_2002.tw';
+  // 前端可傳 ?codes=0050,2014,o00.two 動態指定（持股清單變動不用改伺服器）；未傳用預設清單
+  const reqCodes = String((req.query && req.query.codes) || '')
+    .split(',').map(c => c.trim().toLowerCase()).filter(c => /^[a-z0-9]{3,6}(\.(tw|two))?$/.test(c)).slice(0, 50);
+  const codes = reqCodes.length
+    ? reqCodes.map(c => c.endsWith('.two') ? `otc_${c}` : `tse_${c.includes('.') ? c : c + '.tw'}`).join('|')
+    : 'tse_t00.tw|otc_o00.tw|tse_t13.tw|tse_t17.tw|tse_0050.tw|tse_0056.tw|tse_00878.tw|tse_00919.tw|tse_2002.tw';
   const headers = { 'User-Agent': 'Mozilla/5.0', 'Referer': 'https://mis.twse.com.tw/stock/' };
   try {
     // 先造訪站台取得 session cookie
