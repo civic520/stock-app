@@ -824,7 +824,9 @@
       }).catch(e => console.warn('[Dividend BG] 背景更新失敗:', e.message));
 
       // 用快取秒渲染後，背景抓最新報價再重渲染一次（force 跳過快取）
-      if ((usedCacheQuotes || localOnly) && mySeq === renderPortfolioSeq) {
+      const skipBgRevalidate = usedCacheQuotes && window.StockAPI.isMarketOpen
+        && !window.StockAPI.isMarketOpen() && window.StockAPI.hasFreshQuoteCache(symbols);
+      if ((usedCacheQuotes || localOnly) && !skipBgRevalidate && mySeq === renderPortfolioSeq) {
         setTimeout(() => {
           if (mySeq === renderPortfolioSeq) {
             renderPortfolio(groupId, true).catch(e => console.warn('[Quote BG] 背景報價更新失敗:', e.message));
