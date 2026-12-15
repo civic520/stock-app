@@ -1003,6 +1003,29 @@
       if (settingsModal) settingsModal.style.display = 'flex';
     });
 
+    // 說明圖示：展開/收合雲端同步網址建立教學，程式碼一鍵複製
+    const syncHelpBtn = document.getElementById('sync-help-btn');
+    const syncHelpPanel = document.getElementById('sync-help-panel');
+    syncHelpBtn?.addEventListener('click', () => {
+      if (syncHelpPanel) {
+        syncHelpPanel.style.display = syncHelpPanel.style.display === 'none' ? 'block' : 'none';
+      }
+    });
+    document.querySelectorAll('.sync-copy-code').forEach(btn => {
+      btn.addEventListener('click', async () => {
+        const el = document.getElementById(btn.dataset.target);
+        if (!el) return;
+        try {
+          await navigator.clipboard.writeText(el.textContent);
+          const orig = btn.textContent;
+          btn.textContent = '已複製';
+          setTimeout(() => { btn.textContent = orig; }, 1500);
+        } catch (e) {
+          alert('複製失敗，請展開程式碼手動複製');
+        }
+      });
+    });
+
     const closeModal = () => {
       if (settingsModal) settingsModal.style.display = 'none';
     };
