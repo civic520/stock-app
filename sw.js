@@ -1,4 +1,4 @@
-const CACHE_NAME = "tw-stock-tracker-v52";
+const CACHE_NAME = "tw-stock-tracker-v53";
 const ASSETS = [
   "./",
   "./index.html",
@@ -54,7 +54,7 @@ self.addEventListener("fetch", (e) => {
 
   // 靜態資源使用 Cache-First 策略
   e.respondWith(
-    caches.match(e.request).then((cachedResponse) => {
+    caches.match(e.request, { ignoreSearch: true }).then((cachedResponse) => {
       if (cachedResponse) {
         return cachedResponse;
       }
