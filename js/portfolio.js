@@ -835,12 +835,19 @@
       const skipBgRevalidate = bgThrottled || (usedCacheQuotes && window.StockAPI.isMarketOpen
         && !window.StockAPI.isMarketOpen() && window.StockAPI.hasFreshQuoteCache(symbols));
       if ((usedCacheQuotes || localOnly) && !skipBgRevalidate && mySeq === renderPortfolioSeq) {
-        setTimeout(() => {
-          if (mySeq === renderPortfolioSeq) {
-            window.__lastQuoteBgAt = Date.now();
-            const bgForce = !(window.StockAPI.isMarketOpen && !window.StockAPI.isMarketOpen());
-            renderPortfolio(groupId, bgForce).catch(e => console.warn('[Quote BG] 背景報價更新失敗:', e.message));
-          }
+        setTimeout(async () => {
+          if (mySeq !== renderPortfolioSeq) return;
+          window.__lastQuoteBgAt = Date.now();
+          try {
+            if (window.StockAPI.isMarketOpen && !window.StockAPI.isMarketOpen()) {
+              // 收盤後：先真的抓一次（伺服器快路徑，補齊缺快取的檔如 2014），
+              // 再重渲染；不能直接重渲染，否則又走部分快取、永遠補不到
+              await window.StockAPI.fetchBatchQuotes(symbols, false);
+              if (mySeq === renderPortfolioSeq) await renderPortfolio(groupId, false);
+            } else {
+              await renderPortfolio(groupId, true);
+            }
+          } catch (e) { console.warn('[Quote BG] 背景報價更新失敗:', e.message); }
         }, 0);
       }
 
