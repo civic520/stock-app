@@ -4013,3 +4013,21 @@ body.force-mobile .stock-table-header .col-expand { align-items: center; }
 body.force-mobile .stock-row-summary > div { align-items: flex-end; }
 body.force-mobile .stock-row-summary .col-info { align-items: flex-start; }
 body.force-mobile .stock-row-summary .col-expand { align-items: center; }
+
+/* 手機版表頭靠右最終修正：表頭改 block 右對齊 */
+@media (max-width: 768px) {
+  .stock-table-header > div {
+    display: block !important;
+    text-align: right !important;
+    align-self: center;
+  }
+  .stock-table-header .col-info { text-align: left !important; }
+  .stock-table-header .col-expand { text-align: center !important; }
+}
+body.force-mobile .stock-table-header > div {
+  display: block !important;
+  text-align: right !important;
+  align-self: center;
+}
+body.force-mobile .stock-table-header .col-info { text-align: left !important; }
+body.force-mobile .stock-table-header .col-expand { text-align: center !important; }
