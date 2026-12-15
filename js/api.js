@@ -905,7 +905,7 @@
     if (cached) {
       try {
         const { data, timestamp } = JSON.parse(cached);
-        if (Date.now() - timestamp < 7 * 24 * 60 * 60 * 1000) {
+        if (data && data.length && Date.now() - timestamp < 7 * 24 * 60 * 60 * 1000) {
           return data;
         }
       } catch (e) {
