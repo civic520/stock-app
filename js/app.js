@@ -436,6 +436,7 @@
   // ============================================================
   const marketChartCache = {}; // indexId -> { at, points, date }
   let marketChartSeq = 0;
+  let marketChartState = null; // { points, prevClose, selectedIndex } 供點擊/滑動查點
   const MARKET_CHART_INDEX = { 'idx-tse': 'tse', 'idx-elec': 'elec', 'idx-fin': 'fin' };
   const MARKET_CHART_FIELD = {
     tse: '發行量加權股價指數',
@@ -444,6 +445,7 @@
   };
 
   function drawMarketChartMessage(text) {
+    marketChartState = null;
     const canvas = document.getElementById('market-trend-canvas');
     if (!canvas) return;
     const ctx = canvas.getContext('2d');
@@ -455,7 +457,8 @@
     ctx.textAlign = 'start';
   }
 
-  function drawMarketTrendPoints(points, prevClose) {
+  function drawMarketTrendPoints(points, prevClose, selectedIndex = -1) {
+    marketChartState = { points, prevClose, selectedIndex };
     const canvas = document.getElementById('market-trend-canvas');
     if (!canvas || !points || points.length < 2) return;
     const ctx = canvas.getContext('2d');
@@ -528,6 +531,88 @@
     ctx.font = '11px sans-serif';
     ctx.fillText(window.StockUtils.formatNumber(Math.max(...values), 2), padLeft + 2, padTop - 5);
     ctx.fillText(window.StockUtils.formatNumber(Math.min(...values), 2), padLeft + 2, h - padBottom + 14);
+
+    // 點擊/滑動查點：十字線 + 標記點 + 數值標籤
+    if (selectedIndex >= 0 && selectedIndex < points.length) {
+      const p = points[selectedIndex];
+      const x = xOf(p.t);
+      const y = yOf(p.v);
+      ctx.strokeStyle = '#8a7a4a';
+      ctx.lineWidth = 1;
+      ctx.setLineDash([4, 4]);
+      ctx.beginPath(); ctx.moveTo(x, padTop); ctx.lineTo(x, h - padBottom); ctx.stroke();
+      ctx.setLineDash([]);
+      ctx.beginPath();
+      ctx.arc(x, y, 5, 0, Math.PI * 2);
+      ctx.fillStyle = lineColor;
+      ctx.fill();
+      ctx.lineWidth = 2;
+      ctx.strokeStyle = '#fff';
+      ctx.stroke();
+
+      const timeLabel = String(p.t).slice(0, 5);
+      const valueLabel = window.StockUtils.formatNumber(p.v, 2);
+      let changeLabel = '';
+      if (prevClose > 0) {
+        const diff = p.v - prevClose;
+        const pct = (diff / prevClose) * 100;
+        changeLabel = `${diff >= 0 ? '▲' : '▼'} ${window.StockUtils.formatNumber(Math.abs(diff), 2)} (${window.StockUtils.formatPercent(pct)})`;
+      }
+      const lines = changeLabel ? [`${timeLabel}  ${valueLabel}`, changeLabel] : [`${timeLabel}  ${valueLabel}`];
+      ctx.font = 'bold 12px sans-serif';
+      const boxW = Math.max(...lines.map(line => ctx.measureText(line).width)) + 16;
+      const boxH = lines.length * 17 + 10;
+      let boxX = x + 10;
+      if (boxX + boxW > w - padRight) boxX = x - boxW - 10;
+      let boxY = y - boxH - 10;
+      if (boxY < padTop) boxY = y + 12;
+      ctx.fillStyle = 'rgba(5, 20, 13, 0.88)';
+      ctx.beginPath();
+      if (ctx.roundRect) ctx.roundRect(boxX, boxY, boxW, boxH, 6); else ctx.rect(boxX, boxY, boxW, boxH);
+      ctx.fill();
+      ctx.fillStyle = '#fff';
+      lines.forEach((line, i) => ctx.fillText(line, boxX + 8, boxY + 20 + i * 17));
+    }
+  }
+
+  // 走勢圖查點互動：滑鼠移動/點擊、手指點按/左右滑動，顯示最近一分鐘的指數值
+  function bindMarketChartInteraction() {
+    const canvas = document.getElementById('market-trend-canvas');
+    if (!canvas || canvas.dataset.interactionBound) return;
+    canvas.dataset.interactionBound = '1';
+
+    const selectAt = (event) => {
+      if (!marketChartState || !marketChartState.points.length) return;
+      const rect = canvas.getBoundingClientRect();
+      if (!rect.width) return;
+      const x = (event.clientX - rect.left) * (canvas.width / rect.width);
+      const padLeft = 8;
+      const padRight = 8;
+      const minutes = 540 + ((x - padLeft) / (canvas.width - padLeft - padRight)) * 270;
+      const toMinutes = (t) => {
+        const parts = String(t).split(':').map(Number);
+        return parts[0] * 60 + (parts[1] || 0);
+      };
+      let nearest = 0;
+      let bestDiff = Infinity;
+      marketChartState.points.forEach((p, i) => {
+        const diff = Math.abs(toMinutes(p.t) - minutes);
+        if (diff < bestDiff) { bestDiff = diff; nearest = i; }
+      });
+      if (nearest !== marketChartState.selectedIndex) {
+        drawMarketTrendPoints(marketChartState.points, marketChartState.prevClose, nearest);
+      }
+    };
+
+    canvas.addEventListener('pointerdown', selectAt);
+    canvas.addEventListener('pointermove', (event) => {
+      if (event.pointerType === 'mouse' || event.buttons > 0) selectAt(event);
+    });
+    canvas.addEventListener('pointerleave', (event) => {
+      if (event.pointerType === 'mouse' && marketChartState) {
+        drawMarketTrendPoints(marketChartState.points, marketChartState.prevClose, -1);
+      }
+    });
   }
 
   async function fetchMarketChartPoints(indexKey) {
@@ -555,6 +640,7 @@
   }
 
   async function loadMarketTrendChart(indexId) {
+    bindMarketChartInteraction();
     const seq = ++marketChartSeq;
     const indexKey = MARKET_CHART_INDEX[indexId];
     if (!indexKey) {
