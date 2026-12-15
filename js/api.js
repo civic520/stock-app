@@ -405,7 +405,8 @@
   // 伺服器端報價（GitHub Actions 抓 MIS 寫 quotes.json）：同源讀取，不受 CORS/JSONP 限制
   async function fetchServerQuotes(normalized) {
     // Vercel 版優先打 /api/quotes（即時），GitHub Pages 版自動退回 quotes.json（5 分鐘排程）
-    let r = await fetch('/api/quotes').catch(() => null);
+    const codesParam = normalized.map(sym => sym.toLowerCase()).join(',');
+    let r = await fetch('/api/quotes?codes=' + encodeURIComponent(codesParam)).catch(() => null);
     if (!r || !r.ok) r = await fetch('quotes.json?_=' + Date.now());
     if (!r.ok) throw new Error('quotes.json ' + r.status);
     const j = await r.json();
