@@ -88,8 +88,6 @@
         <span class="btn-separator">|</span>
         <button id="btn-add-group" class="btn-link">新增群組</button>
         <span class="btn-separator">|</span>
-        <button id="btn-dividend-toggle" class="btn-link" title="切換是否從成本扣除歷年配息收益">損益計算：含配息</button>
-        <span class="btn-separator">|</span>
         <button id="btn-expense-toggle" class="btn-link" title="切換是否從損益中扣除手續費與交易稅">損益計算：扣稅費</button>
       </div>
     </div>
@@ -176,8 +174,12 @@
             <span id="summary-realized" class="summary-value stock-flat">-</span>
           </div>
           <div class="summary-pnl-item">
-            <span class="summary-pnl-label">未實現損益</span>
-            <span id="summary-unrealized" class="summary-value stock-flat">-</span>
+            <span class="summary-pnl-label">未實現損益（含配息）</span>
+            <span id="summary-unrealized-with-dividends" class="summary-value stock-flat">-</span>
+          </div>
+          <div class="summary-pnl-item">
+            <span class="summary-pnl-label">未實現損益（不含配息）</span>
+            <span id="summary-unrealized-without-dividends" class="summary-value stock-flat">-</span>
           </div>
         </div>
       </div>
