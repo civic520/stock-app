@@ -607,6 +607,11 @@
         if (cachedData) {
           try {
             const parsed = JSON.parse(cachedData);
+            // 只還原最近一個交易日收盤後抓到的快取，太舊的不要冒充今日資料
+            if (!parsed.fetchTime || parsed.fetchTime < lastCloseTime) {
+              localStorage.removeItem(cacheKey);
+              throw new Error('快取過舊已清除');
+            }
             parsed.offline = true;
             if (!q || q.price <= 0 || q.error) {
               results[sym] = parsed;
