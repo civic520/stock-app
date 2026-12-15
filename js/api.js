@@ -815,14 +815,27 @@
   // ============================================================
   async function initializeLocalStockDictionary(onProgress) {
     try {
-      if (onProgress) onProgress('正在載入台股本地資料庫...');
       if (window.PRESET_STOCK_LIST && window.PRESET_STOCK_LIST.length > 0) {
+        // 名冊沒變就不要每次開頁都把 1078 檔重寫進 IndexedDB（那是狀態燈卡住的主因）
+        let hash = 5381;
+        for (const item of window.PRESET_STOCK_LIST) {
+          const str = `${item.c}|${item.n}|${item.s};`;
+          for (let i = 0; i < str.length; i++) hash = ((hash << 5) + hash + str.charCodeAt(i)) >>> 0;
+        }
+        const signature = `${window.PRESET_STOCK_LIST.length}:${hash}`;
+        const existingCount = await window.StockDB.getDictionaryCount().catch(() => 0);
+        if (existingCount > 0 && localStorage.getItem('stock_dictionary_signature') === signature) {
+          if (onProgress) onProgress(`台股資料庫已就緒 (${existingCount} 檔)`);
+          return;
+        }
+        if (onProgress) onProgress('正在載入台股本地資料庫...');
         const dbList = window.PRESET_STOCK_LIST.map(item => ({
           symbol: item.s,
           code: item.c,
           name: item.n
         }));
         await window.StockDB.saveStocksToDictionary(dbList);
+        localStorage.setItem('stock_dictionary_signature', signature);
         console.log(`[DB] 本地台股字典載入成功，共 ${dbList.length} 檔！`);
         if (onProgress) onProgress(`台股資料庫已就緒 (${dbList.length} 檔)`);
       } else {
