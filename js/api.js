@@ -455,6 +455,17 @@
       Object.assign(results, server);
     } catch (e) { console.warn('[ServerQuotes] 失敗，走原備援鏈:', e.message); }
 
+    // 收盤後：伺服器沒涵蓋的檔直接用舊快取（收盤價不變），不走 TWSE/Fugle/Yahoo 慢備援鏈拖住首屏
+    if (useCacheOnly) {
+      normalized.forEach(sym => {
+        if (results[sym] && results[sym].price > 0) return;
+        try {
+          const parsed = JSON.parse(localStorage.getItem(`cached_quote_${sym}`) || 'null');
+          if (parsed && parsed.price > 0) { parsed.offline = true; results[sym] = parsed; }
+        } catch (e) { /* 無快取才走備援鏈 */ }
+      });
+    }
+
     const symbolsToFetch = normalized.filter(sym => !(results[sym] && results[sym].price > 0));
 
     if (symbolsToFetch.length > 0) {
@@ -970,7 +981,22 @@
     return [];
   }
 
+  // 快取是否已是最近一個交易日收盤後抓的（收盤後免連網判斷用）
+  function hasFreshQuoteCache(symbols) {
+    const lastCloseTime = getLastMarketCloseTime();
+    return (symbols || []).every(s => {
+      let sym = s.toUpperCase().trim();
+      if (!sym.includes('.')) sym = `${sym}.TW`;
+      try {
+        const parsed = JSON.parse(localStorage.getItem(`cached_quote_${sym}`) || 'null');
+        return !!(parsed && parsed.price > 0 && parsed.fetchTime && parsed.fetchTime >= lastCloseTime);
+      } catch (e) { return false; }
+    });
+  }
+
   window.StockAPI = {
+    isMarketOpen,
+    hasFreshQuoteCache,
     fetchJSONP,
     fetchTWSEViaJSONP,
     fetchStockQuote: fetchSingleStockQuote,
