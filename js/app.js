@@ -419,7 +419,7 @@
     }
   }
 
-  async function refreshPortfolio(force = false) {
+  async function refreshPortfolio(force = false, fromMemory = false) {
     // 編輯持股分頁中：只重讀本機（不抓報價/配息），保持編輯秒開秒存
     if (window.activeSubTab === 'edit' && window.StockPortfolio?.renderEditMode) {
       await window.StockPortfolio.renderEditMode(activeGroupId);
@@ -427,8 +427,8 @@
     }
     // 組合與大盤並行抓取，不再串行等組合渲染完才抓大盤
     await Promise.all([
-      window.StockPortfolio.renderPortfolio(activeGroupId, force),
-      updateBroadMarketBadge(force)
+      window.StockPortfolio.renderPortfolio(activeGroupId, force, fromMemory),
+      ...(fromMemory ? [] : [updateBroadMarketBadge(force)])
     ]);
   }
 
@@ -708,6 +708,7 @@
     const historyContainer = document.getElementById('history-container');
 
     const switchSubTab = (tabName) => {
+      const prevTab = window.activeSubTab;
       window.activeSubTab = tabName;
       
       // 控制 Tab Active class
@@ -746,7 +747,9 @@
         } else {
           if (btnToggleView) btnToggleView.textContent = '返回摘要 ←';
         }
-        refreshPortfolio();
+        // 切換摘要/明細只是換欄位版式，用上次資料秒渲染，不重讀持股、不重抓報價；
+        // 但剛從編輯持股回來資料可能已改，必須完整重讀
+        refreshPortfolio(false, prevTab !== 'edit');
       }
     };
 
