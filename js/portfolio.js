@@ -80,6 +80,12 @@
         if (!force && window.StockAPI.getCachedQuotesSync) {
           quotes = window.StockAPI.getCachedQuotesSync(symbols);
           if (quotes) usedCacheQuotes = true;
+          // 收盤後有一檔缺快取也先用部分快取秒渲染，缺的背景補，不整批等網路
+          if (!quotes && window.StockAPI.isMarketOpen && !window.StockAPI.isMarketOpen()
+              && window.StockAPI.getCachedQuotesPartial) {
+            const partial = window.StockAPI.getCachedQuotesPartial(symbols);
+            if (Object.keys(partial).length > 0) { quotes = partial; usedCacheQuotes = true; }
+          }
         }
         if (!quotes) {
           quotes = await window.StockAPI.fetchBatchQuotes(symbols, force);
@@ -824,12 +830,16 @@
       }).catch(e => console.warn('[Dividend BG] 背景更新失敗:', e.message));
 
       // 用快取秒渲染後，背景抓最新報價再重渲染一次（force 跳過快取）
-      const skipBgRevalidate = usedCacheQuotes && window.StockAPI.isMarketOpen
-        && !window.StockAPI.isMarketOpen() && window.StockAPI.hasFreshQuoteCache(symbols);
+      // 背景補抓節流：缺快取的檔補不到時不要無限重渲染迴圈
+      const bgThrottled = Date.now() - (window.__lastQuoteBgAt || 0) < 60000;
+      const skipBgRevalidate = bgThrottled || (usedCacheQuotes && window.StockAPI.isMarketOpen
+        && !window.StockAPI.isMarketOpen() && window.StockAPI.hasFreshQuoteCache(symbols));
       if ((usedCacheQuotes || localOnly) && !skipBgRevalidate && mySeq === renderPortfolioSeq) {
         setTimeout(() => {
           if (mySeq === renderPortfolioSeq) {
-            renderPortfolio(groupId, true).catch(e => console.warn('[Quote BG] 背景報價更新失敗:', e.message));
+            window.__lastQuoteBgAt = Date.now();
+            const bgForce = !(window.StockAPI.isMarketOpen && !window.StockAPI.isMarketOpen());
+            renderPortfolio(groupId, bgForce).catch(e => console.warn('[Quote BG] 背景報價更新失敗:', e.message));
           }
         }, 0);
       }
