@@ -35,7 +35,17 @@
       }
 
       const symbols = stocks.map(s => s.symbol);
-      const quotes = await window.StockAPI.fetchBatchQuotes(symbols, force);
+      // stale-while-revalidate：有完整快取就先用快取秒渲染，
+      // 背景再抓最新報價原地重渲染，不讓畫面卡在「讀取中」等網路
+      let quotes = null;
+      let usedCacheQuotes = false;
+      if (!force && window.StockAPI.getCachedQuotesSync) {
+        quotes = window.StockAPI.getCachedQuotesSync(symbols);
+        if (quotes) usedCacheQuotes = true;
+      }
+      if (!quotes) {
+        quotes = await window.StockAPI.fetchBatchQuotes(symbols, force);
+      }
 
       let portfolioItems = [];
       let totalMarketValue = 0;
@@ -770,6 +780,15 @@
         summaryRealized, summaryUnrealized, summaryValuation,
         totalMarketValue, totalCostValue, totalRealizedPnL, totalUnrealizedPnL
       }).catch(e => console.warn('[Dividend BG] 背景更新失敗:', e.message));
+
+      // 用快取秒渲染後，背景抓最新報價再重渲染一次（force 跳過快取）
+      if (usedCacheQuotes && mySeq === renderPortfolioSeq) {
+        setTimeout(() => {
+          if (mySeq === renderPortfolioSeq) {
+            renderPortfolio(groupId, true).catch(e => console.warn('[Quote BG] 背景報價更新失敗:', e.message));
+          }
+        }, 0);
+      }
 
     } catch (err) {
       console.error(err);
