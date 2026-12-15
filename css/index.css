@@ -3263,21 +3263,18 @@ body.force-mobile .group-management-btns button {
   }
 }
 
-/* 配息與稅費切換按鈕狀態高亮 (緊鄰新增群組旁之 btn-link) */
-#btn-dividend-toggle.active,
+/* 稅費切換按鈕狀態高亮 (緊鄰新增群組旁之 btn-link) */
 #btn-expense-toggle.active {
   color: #000 !important;
   font-weight: 700 !important;
   background: var(--gold-grad) !important;
   border-color: transparent !important;
 }
-#btn-dividend-toggle:not(.active),
 #btn-expense-toggle:not(.active) {
   color: var(--text-sub) !important;
   font-weight: 500 !important;
   border-color: transparent !important;
 }
-#btn-dividend-toggle:not(.active):hover,
 #btn-expense-toggle:not(.active):hover {
   color: var(--primary-color) !important;
   background: rgba(243, 156, 18, 0.06) !important;
@@ -3768,3 +3765,27 @@ body.force-mobile .summary-value.valuation {
 body.force-mobile .summary-board { overflow: visible !important; }
 body.force-mobile .summary-pnl-item { min-width: 0 !important; }
 body.force-mobile .summary-board .summary-value { white-space: normal !important; word-break: break-all !important; text-align: right !important; }
+
+/* 未實現損益雙列：含配息／不含配息同時列出 */
+.summary-middle { margin: 0 24px; }
+.summary-pnl-row { gap: 24px; flex-wrap: wrap; }
+.summary-pnl-item { min-width: 0; }
+.pnl-line {
+  display: flex;
+  justify-content: flex-end;
+  align-items: baseline;
+  gap: 4px;
+  white-space: nowrap;
+  line-height: 1.4;
+}
+.pnl-label { font-size: 11px; color: var(--text-sub); font-weight: 500; }
+.pnl-line .pnl-val { font-size: 13px; font-weight: 700; }
+.pnl-line .pnl-pct { font-size: 11px; font-weight: 500; }
+@media (max-width: 768px) {
+  .summary-pnl-label { font-size: 12px !important; white-space: nowrap; }
+  .summary-pnl-item .summary-value { font-size: clamp(13px, 4vw, 15px) !important; }
+  .pnl-line .pnl-val { font-size: 12px; }
+}
+body.force-mobile .summary-pnl-label { font-size: 12px !important; white-space: nowrap !important; }
+body.force-mobile .summary-pnl-item .summary-value { font-size: clamp(13px, 4vw, 15px) !important; }
+body.force-mobile .pnl-line .pnl-val { font-size: 12px !important; }
