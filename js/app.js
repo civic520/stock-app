@@ -1181,7 +1181,7 @@
       priceValEl.className = `detail-price-val ${priceColorClass}`;
     }
     if (priceChangeEl) {
-      priceChangeEl.textContent = `${changeSymbol} ${window.StockUtils.formatNumber(Math.abs(quote.change), 2)} (${quote.changePercent}%)`;
+      priceChangeEl.textContent = `${changeSymbol} ${window.StockUtils.formatNumber(Math.abs(quote.change), 2)} (${Number(quote.changePercent || 0).toFixed(2)}%)`;
       priceChangeEl.className = `detail-price-change ${priceColorClass}`;
     }
     if (updateTimeEl) {
