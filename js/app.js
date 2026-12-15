@@ -1118,6 +1118,8 @@
     const divBox = document.getElementById('detail-dividend-box');
     if (trendGrid) trendGrid.style.display = 'grid';
     if (divBox) divBox.style.display = 'none';
+    const tabBoxInit = document.getElementById('detail-tab-box');
+    if (tabBoxInit) tabBoxInit.style.display = 'none';
 
     // 綁定個股功能頁簽點擊切換
     detailTabs.forEach(tab => {
@@ -1127,17 +1129,22 @@
         tab.classList.add('active');
 
         const tabText = tab.textContent.trim();
+        const tabBox = document.getElementById('detail-tab-box');
         if (tabText.includes('股利')) {
           if (trendGrid) trendGrid.style.display = 'none';
           if (divBox) divBox.style.display = 'block';
+          if (tabBox) tabBox.style.display = 'none';
           renderStockDividends(symbol, quote.price);
         } else if (tabText.includes('走勢圖')) {
           if (trendGrid) trendGrid.style.display = 'grid';
           if (divBox) divBox.style.display = 'none';
+          if (tabBox) tabBox.style.display = 'none';
           loadStockDetailRealData(symbol, quote);
         } else {
-          // 其他功能頁簽模擬提示
-          alert(`目前已啟用「${tabText}」模擬分頁`);
+          if (trendGrid) trendGrid.style.display = 'none';
+          if (divBox) divBox.style.display = 'none';
+          if (tabBox) tabBox.style.display = 'block';
+          renderDetailTab(tabText, symbol, name, quote, calc);
         }
       };
     });
@@ -1327,13 +1334,13 @@
     const xOf = (t) => padLeft + ((toMinutes(t) - 540) / 270) * (w - padLeft - padRight);
     const yOf = (v) => padTop + ((max - v) / (max - min)) * (h - padTop - padBottom);
 
-    ctx.strokeStyle = '#f1f3f5';
+    ctx.strokeStyle = 'rgba(255,255,255,0.12)';
     ctx.lineWidth = 1;
     for (let i = 1; i < 5; i++) {
       const y = padTop + ((h - padTop - padBottom) / 5) * i;
       ctx.beginPath(); ctx.moveTo(padLeft, y); ctx.lineTo(w - padRight, y); ctx.stroke();
     }
-    ctx.fillStyle = '#7f8c8d';
+    ctx.fillStyle = '#9fb3a8';
     ctx.font = '11px sans-serif';
     [['09:00', '09'], ['10:00', '10'], ['11:00', '11'], ['12:00', '12'], ['13:30', '13:30']].forEach(([t, label]) => {
       ctx.fillText(label, Math.min(w - 34, Math.max(5, xOf(t) - 8)), h - 10);
@@ -1447,6 +1454,333 @@
         drawStockDetailTrend(stockChartState.points, stockChartState.prevClose, -1);
       }
     });
+  }
+
+  // ============================================================
+  // 個股明細其他頁籤（技術分析/成交彙整/籌碼/基本/績效/持股分析/行事曆/新聞/使用說明）
+  // 資料：/api/stock-detail（Yahoo 日線+分時量、證交所 T86/BWIBBU、Google 新聞）
+  // ============================================================
+  const stockDetailDataCache = {};
+  let detailTabSeq = 0;
+
+  async function fetchStockDetailData(symbol, name) {
+    const code = String(symbol).split('.')[0].toUpperCase();
+    const cached = stockDetailDataCache[code];
+    if (cached && Date.now() - cached.at < 300000) return cached.data;
+    let data = null;
+    try {
+      const r = await fetch(`/api/stock-detail?symbol=${encodeURIComponent(code)}&name=${encodeURIComponent(name || '')}`);
+      if (!r.ok) throw new Error('stock-detail ' + r.status);
+      data = await r.json();
+    } catch (e) {
+      // GitHub Pages 備援：經 Proxy 抓 Yahoo 日線（籌碼/估值/新聞無來源，顯示暫無）
+      const url = `https://query1.finance.yahoo.com/v8/finance/chart/${code}.TW?interval=1d&range=2y`;
+      const j = await window.StockAPI.fetchWithProxyFallback(url, (json) => json && json.chart && Array.isArray(json.chart.result));
+      const result = j.chart.result[0];
+      const q = (result.indicators && result.indicators.quote && result.indicators.quote[0]) || {};
+      const daily = (result.timestamp || []).map((ts, i) => {
+        const d = new Date((ts + 8 * 3600) * 1000);
+        return {
+          date: `${d.getUTCFullYear()}/${String(d.getUTCMonth() + 1).padStart(2, '0')}/${String(d.getUTCDate()).padStart(2, '0')}`,
+          open: q.open && q.open[i], high: q.high && q.high[i], low: q.low && q.low[i],
+          close: q.close && q.close[i] != null ? Number(q.close[i].toFixed(2)) : null,
+          volume: q.volume && q.volume[i] != null ? Math.round(q.volume[i] / 1000) : null,
+        };
+      }).filter(r2 => r2.close > 0);
+      data = { symbol: `${code}.TW`, daily, hourlyVolume: [], institutional: [], valuation: null, news: [] };
+    }
+    stockDetailDataCache[code] = { at: Date.now(), data };
+    return data;
+  }
+
+  const fmtN = (v, d = 2) => (v == null || !Number.isFinite(Number(v))) ? '-' : window.StockUtils.formatNumber(Number(v), d);
+  const pctText = (v) => (v == null || !Number.isFinite(v)) ? '-' : `${v > 0 ? '▲' : v < 0 ? '▼' : ''}${Math.abs(v).toFixed(2)}%`;
+  const pctClass = (v) => v > 0 ? 'stock-up' : v < 0 ? 'stock-down' : '';
+  const kvGrid = (items) => `<div class="detail-kv-grid">${items.map(([k, v, cls]) =>
+    `<div class="detail-kv"><div class="k">${k}</div><div class="v ${cls || ''}">${v}</div></div>`).join('')}</div>`;
+  const tabTable = (heads, rows) => `<table class="detail-tab-table"><thead><tr>${heads.map(h => `<th>${h}</th>`).join('')}</tr></thead><tbody>${rows.join('')}</tbody></table>`;
+
+  function sma(values, n, endIdx) {
+    if (endIdx + 1 < n) return null;
+    let s = 0;
+    for (let i = endIdx - n + 1; i <= endIdx; i++) s += values[i];
+    return s / n;
+  }
+
+  async function renderDetailTab(tabName, symbol, name, quote, calc) {
+    const box = document.getElementById('detail-tab-box');
+    if (!box) return;
+    const seq = ++detailTabSeq;
+    box.innerHTML = '<div style="padding:16px;color:var(--text-sub);">資料載入中...</div>';
+
+    if (tabName.includes('使用說明')) {
+      box.innerHTML = `<h3>使用說明</h3>
+        <div style="line-height:1.9;font-size:14px;">
+          <p><strong>走勢圖</strong>：今日分時走勢（Yahoo）＋證交所 MIS 委買委賣五檔，點按或滑動曲線可查該分鐘價格。</p>
+          <p><strong>技術分析</strong>：以近兩年日線計算均線、RSI、KD、MACD、布林通道與近 20 日支撐／壓力。</p>
+          <p><strong>成交彙整</strong>：今日每小時成交量與近 10 日量價。</p>
+          <p><strong>籌碼</strong>：證交所三大法人（外資／投信／自營商）近 10 個交易日買賣超，收盤後公布。</p>
+          <p><strong>股利</strong>：歷年配息與殖利率（以現價計）。</p>
+          <p><strong>基本</strong>：本益比、殖利率、股價淨值比（證交所）與 52 週高低；ETF 無本益比等欄位時顯示「-」。</p>
+          <p><strong>績效表現</strong>：各期間漲跌幅、年化波動與近一年最大回撤，皆以收盤價計算。</p>
+          <p><strong>持股分析</strong>：你各群組對這檔的持股、成本與損益（本機資料，不上傳）。</p>
+          <p><strong>行事曆</strong>：歷次除息日；下一次除息未公布前不推測日期。</p>
+          <p><strong>新聞</strong>：Google 新聞彙整，點標題開原文。</p>
+          <p class="tab-note">所有數字皆為公開資料來源即時抓取，抓不到時顯示「-」或「暫無資料」，不以模擬數字代替。本頁僅供參考，不構成投資建議。</p>
+        </div>`;
+      return;
+    }
+
+    if (tabName.includes('持股分析')) {
+      try {
+        const groups = await window.StockDB.getAllGroups();
+        const rows = [];
+        let totShares = 0, totValue = 0, totUnreal = 0;
+        for (const g of groups) {
+          const txs = await window.StockDB.getTransactionsByStock(g.id, symbol);
+          if (!txs.length) continue;
+          const c = window.StockUtils.calculatePortfolio(txs, quote.price || 0, [], true, true);
+          const buys = txs.filter(t => t.type === 'buy');
+          const sells = txs.filter(t => t.type === 'sell');
+          rows.push(`<tr><td>${g.name || g.id}</td><td>${fmtN(c.totalShares, 0)} 股</td><td>${fmtN(c.averageCost)}</td><td>${fmtN(c.marketValue, 0)}</td><td class="${pctClass(c.unrealizedPnL)}">${fmtN(c.unrealizedPnL, 0)} (${pctText(c.unrealizedPnLPercent)})</td><td class="${pctClass(c.realizedPnL)}">${fmtN(c.realizedPnL, 0)}</td><td>${buys.length} 買 / ${sells.length} 賣</td></tr>`);
+          totShares += c.totalShares; totValue += c.marketValue; totUnreal += c.unrealizedPnL;
+        }
+        if (seq !== detailTabSeq) return;
+        box.innerHTML = `<h3>持股分析（${name} ${String(symbol).split('.')[0]}）</h3>` + (rows.length
+          ? kvGrid([['總持有股數', `${fmtN(totShares, 0)} 股`], ['總市值', `$${fmtN(totValue, 0)}`], ['未實現損益（不含配息）', fmtN(totUnreal, 0), pctClass(totUnreal)]])
+            + '<div style="height:14px"></div>'
+            + tabTable(['群組', '持有股數', '成本均價', '市值', '未實現損益', '已實現損益', '交易筆數'], rows)
+            + '<p class="tab-note">成本均價與損益以本機交易紀錄計算（扣手續費與交易稅，不含配息）；配息含入損益請看持股明細的「含配息」欄。</p>'
+          : '<p>各群組都沒有這檔的交易紀錄。</p>');
+      } catch (e) {
+        if (seq === detailTabSeq) box.innerHTML = '<p>持股資料讀取失敗。</p>';
+      }
+      return;
+    }
+
+    let data;
+    try {
+      data = await fetchStockDetailData(symbol, name);
+    } catch (e) {
+      if (seq === detailTabSeq) box.innerHTML = '<p>資料暫時抓不到，請稍後再試。</p>';
+      return;
+    }
+    if (seq !== detailTabSeq) return;
+    const daily = data.daily || [];
+    const closes = daily.map(d => d.close);
+    const last = daily[daily.length - 1] || {};
+    const price = quote.price || last.close || 0;
+
+    if (tabName.includes('技術分析')) {
+      if (closes.length < 60) { box.innerHTML = '<p>日線資料不足，無法計算技術指標。</p>'; return; }
+      const i = closes.length - 1;
+      const ma = (n) => sma(closes, n, i);
+      // RSI 14
+      let gain = 0, loss = 0;
+      for (let k = i - 13; k <= i; k++) { const diff = closes[k] - closes[k - 1]; if (diff > 0) gain += diff; else loss -= diff; }
+      const rsi = loss === 0 ? 100 : 100 - 100 / (1 + (gain / 14) / (loss / 14));
+      // KD 9
+      let kVal = 50, dVal = 50;
+      for (let k = Math.max(8, i - 60); k <= i; k++) {
+        const win = daily.slice(k - 8, k + 1);
+        const hh = Math.max(...win.map(d => d.high || d.close));
+        const ll = Math.min(...win.map(d => d.low || d.close));
+        const rsv = hh === ll ? 50 : (closes[k] - ll) / (hh - ll) * 100;
+        kVal = kVal * 2 / 3 + rsv / 3;
+        dVal = dVal * 2 / 3 + kVal / 3;
+      }
+      // MACD
+      const ema = (vals, n) => { const a = 2 / (n + 1); let e = vals[0]; const out = [e]; for (let k = 1; k < vals.length; k++) { e = vals[k] * a + e * (1 - a); out.push(e); } return out; };
+      const difArr = ema(closes, 12).map((v, k) => v - ema(closes, 26)[k]);
+      const deaArr = ema(difArr, 9);
+      const dif = difArr[i], dea = deaArr[i], osc = dif - dea;
+      // 布林 20
+      const ma20 = ma(20);
+      let sd = 0; for (let k = i - 19; k <= i; k++) sd += (closes[k] - ma20) ** 2;
+      sd = Math.sqrt(sd / 20);
+      const win20 = daily.slice(-20);
+      const sup = Math.min(...win20.map(d => d.low || d.close));
+      const res = Math.max(...win20.map(d => d.high || d.close));
+      const trend = price > ma20 && ma20 > ma(60) ? '多頭排列' : price < ma20 && ma20 < ma(60) ? '空頭排列' : '盤整';
+      box.innerHTML = `<h3>技術分析（${last.date || ''} 收盤 ${fmtN(last.close)}）</h3>`
+        + kvGrid([
+          ['趨勢（價/MA20/MA60）', trend],
+          ['MA5 / MA10', `${fmtN(ma(5))} / ${fmtN(ma(10))}`],
+          ['MA20 / MA60', `${fmtN(ma20)} / ${fmtN(ma(60))}`],
+          ['MA120', fmtN(ma(120))],
+          ['RSI(14)', rsi.toFixed(1), rsi >= 70 ? 'stock-up' : rsi <= 30 ? 'stock-down' : ''],
+          ['KD(9)', `K ${kVal.toFixed(1)} / D ${dVal.toFixed(1)}`],
+          ['MACD DIF / DEA', `${dif.toFixed(2)} / ${dea.toFixed(2)}`],
+          ['MACD 柱', osc.toFixed(2), pctClass(osc)],
+          ['布林上 / 下軌', `${fmtN(ma20 + 2 * sd)} / ${fmtN(ma20 - 2 * sd)}`],
+          ['近20日壓力 / 支撐', `${fmtN(res)} / ${fmtN(sup)}`],
+        ])
+        + '<canvas id="detail-tech-canvas" width="900" height="300" style="width:100%;height:300px;margin-top:16px;"></canvas>'
+        + '<p class="tab-note">圖：近 120 日收盤價（白）與 MA20（黃）、MA60（藍）。指標以日線收盤價計算，僅供參考。</p>';
+      const canvas = document.getElementById('detail-tech-canvas');
+      if (canvas) {
+        const ctx = canvas.getContext('2d');
+        const W = canvas.width, H = canvas.height, pad = 36;
+        const seg = closes.slice(-120);
+        const maSeg = (n) => seg.map((_, k) => sma(closes, n, closes.length - seg.length + k));
+        const all = [...seg, ...maSeg(20).filter(v => v != null), ...maSeg(60).filter(v => v != null)];
+        const min = Math.min(...all), max = Math.max(...all), range = (max - min) || 1;
+        const X = (k) => pad + k / (seg.length - 1) * (W - pad - 10);
+        const Y = (v) => 14 + (max - v) / range * (H - 44);
+        ctx.strokeStyle = 'rgba(255,255,255,0.12)';
+        ctx.fillStyle = '#9fb3a8'; ctx.font = '11px sans-serif';
+        for (let g = 0; g <= 4; g++) {
+          const v = min + range * g / 4, y = Y(v);
+          ctx.beginPath(); ctx.moveTo(pad, y); ctx.lineTo(W - 10, y); ctx.stroke();
+          ctx.fillText(v.toFixed(1), 2, y + 4);
+        }
+        const line = (vals, color, width) => {
+          ctx.strokeStyle = color; ctx.lineWidth = width; ctx.beginPath();
+          let started = false;
+          vals.forEach((v, k) => { if (v == null) return; if (!started) { ctx.moveTo(X(k), Y(v)); started = true; } else ctx.lineTo(X(k), Y(v)); });
+          ctx.stroke();
+        };
+        line(maSeg(60), '#5dade2', 1.5);
+        line(maSeg(20), '#f1c40f', 1.5);
+        line(seg, '#e0e6e3', 2);
+        ctx.fillStyle = '#9fb3a8';
+        ctx.fillText(daily[daily.length - seg.length].date, pad, H - 8);
+        const lastDate = last.date || '';
+        ctx.fillText(lastDate, W - 10 - ctx.measureText(lastDate).width, H - 8);
+      }
+      return;
+    }
+
+    if (tabName.includes('成交彙整')) {
+      const hourly = data.hourlyVolume || [];
+      const todayVol = hourly.reduce((s, h) => s + h.volume, 0);
+      const vols = daily.map(d => d.volume || 0);
+      const avgVol = (n) => vols.length >= n ? vols.slice(-n).reduce((s, v) => s + v, 0) / n : null;
+      const rows10 = daily.slice(-10).reverse().map((d, k, arr) => {
+        const prev = daily[daily.length - 10 + (9 - k) - 1];
+        const chg = prev ? (d.close - prev.close) / prev.close * 100 : null;
+        return `<tr><td>${d.date}</td><td>${fmtN(d.open)}</td><td>${fmtN(d.high)}</td><td>${fmtN(d.low)}</td><td>${fmtN(d.close)}</td><td class="${pctClass(chg)}">${pctText(chg)}</td><td>${fmtN(d.volume, 0)}</td></tr>`;
+      });
+      box.innerHTML = `<h3>成交彙整</h3>`
+        + kvGrid([
+          ['今日成交量（張）', todayVol ? fmtN(todayVol, 0) : fmtN(last.volume, 0)],
+          ['5 日均量（張）', fmtN(avgVol(5), 0)],
+          ['20 日均量（張）', fmtN(avgVol(20), 0)],
+          ['量比（今日/20日均）', todayVol && avgVol(20) ? (todayVol / avgVol(20)).toFixed(2) : '-'],
+        ])
+        + (hourly.length
+          ? '<h3 style="margin-top:18px;">今日每小時成交量（張）</h3>' + tabTable(['時段', '成交量', '佔全日'],
+              hourly.map(h => `<tr><td>${h.label}</td><td>${fmtN(h.volume, 0)}</td><td>${todayVol ? (h.volume / todayVol * 100).toFixed(1) + '%' : '-'}</td></tr>`))
+          : '<p class="tab-note">今日分時量暫無資料（備援版不提供）。</p>')
+        + '<h3 style="margin-top:18px;">近 10 日量價</h3>'
+        + tabTable(['日期', '開盤', '最高', '最低', '收盤', '漲跌幅', '成交量（張）'], rows10);
+      return;
+    }
+
+    if (tabName.includes('籌碼')) {
+      const inst = data.institutional || [];
+      if (!inst.length) { box.innerHTML = '<h3>籌碼</h3><p>三大法人資料暫無（上櫃股或備援版不提供，或尚未公布）。</p>'; return; }
+      const lots = (v) => v == null ? '-' : fmtN(Math.round(v / 1000), 0);
+      const sum = (n, key) => inst.slice(0, n).reduce((s, r) => s + (r[key] || 0), 0);
+      box.innerHTML = `<h3>籌碼：三大法人買賣超（張）</h3>`
+        + kvGrid([
+          ['外資近5日', lots(sum(5, 'foreign')), pctClass(sum(5, 'foreign'))],
+          ['投信近5日', lots(sum(5, 'trust')), pctClass(sum(5, 'trust'))],
+          ['自營商近5日', lots(sum(5, 'dealer')), pctClass(sum(5, 'dealer'))],
+          ['三大法人近10日', lots(sum(10, 'total')), pctClass(sum(10, 'total'))],
+        ])
+        + '<div style="height:14px"></div>'
+        + tabTable(['日期', '外資', '投信', '自營商', '三大法人合計'],
+            inst.map(r => `<tr><td>${r.date}</td><td class="${pctClass(r.foreign)}">${lots(r.foreign)}</td><td class="${pctClass(r.trust)}">${lots(r.trust)}</td><td class="${pctClass(r.dealer)}">${lots(r.dealer)}</td><td class="${pctClass(r.total)}">${lots(r.total)}</td></tr>`))
+        + '<p class="tab-note">來源：證交所三大法人買賣超日報（T86），收盤後公布；紅字買超、綠字賣超。</p>';
+      return;
+    }
+
+    if (tabName.includes('基本')) {
+      const v = data.valuation;
+      const year = daily.slice(-250);
+      const hi52 = year.length ? Math.max(...year.map(d => d.high || d.close)) : null;
+      const lo52 = year.length ? Math.min(...year.map(d => d.low || d.close)) : null;
+      const pos = hi52 && lo52 && hi52 > lo52 ? (price - lo52) / (hi52 - lo52) * 100 : null;
+      const vols = daily.map(d => d.volume || 0);
+      const avgVol20 = vols.length >= 20 ? vols.slice(-20).reduce((s, x) => s + x, 0) / 20 : null;
+      box.innerHTML = `<h3>基本資料（${name} ${String(symbol).split('.')[0]}）</h3>`
+        + kvGrid([
+          ['現價', fmtN(price)],
+          ['本益比', v ? fmtN(v.pe) : '-'],
+          ['股價淨值比', v ? fmtN(v.pb) : '-'],
+          ['殖利率', v && v.yieldPct != null ? v.yieldPct.toFixed(2) + '%' : '-'],
+          ['股利年度 / 財報期', v ? `${v.dividendYear || '-'} / ${v.reportPeriod || '-'}` : '-'],
+          ['52 週最高', fmtN(hi52)],
+          ['52 週最低', fmtN(lo52)],
+          ['52 週位置', pos != null ? pos.toFixed(0) + '%' : '-'],
+          ['20 日均量（張）', fmtN(avgVol20, 0)],
+          ['資料日期', last.date || '-'],
+        ])
+        + '<p class="tab-note">本益比／殖利率／股價淨值比來源：證交所個股日本益比、殖利率及股價淨值比；ETF 無此欄位時顯示「-」。52 週高低以近 250 個交易日日線計算。</p>';
+      return;
+    }
+
+    if (tabName.includes('績效')) {
+      const ret = (days) => closes.length > days ? (closes[closes.length - 1] - closes[closes.length - 1 - days]) / closes[closes.length - 1 - days] * 100 : null;
+      const ytdBase = daily.find(d => d.date.startsWith(String(new Date().getFullYear())));
+      const ytd = ytdBase ? (price - ytdBase.close) / ytdBase.close * 100 : null;
+      const year = closes.slice(-250);
+      let peak = -Infinity, maxDD = 0;
+      year.forEach(c => { peak = Math.max(peak, c); maxDD = Math.min(maxDD, (c - peak) / peak * 100); });
+      const rets = [];
+      for (let k = Math.max(1, closes.length - 250); k < closes.length; k++) rets.push(Math.log(closes[k] / closes[k - 1]));
+      const mean = rets.reduce((s, r) => s + r, 0) / (rets.length || 1);
+      const vol = Math.sqrt(rets.reduce((s, r) => s + (r - mean) ** 2, 0) / (rets.length || 1)) * Math.sqrt(250) * 100;
+      const dayRets = daily.slice(-250).map((d, k, arr) => k === 0 ? null : { date: d.date, r: (d.close - arr[k - 1].close) / arr[k - 1].close * 100 }).filter(Boolean);
+      const best = dayRets.reduce((a, b) => b.r > a.r ? b : a, dayRets[0] || {});
+      const worst = dayRets.reduce((a, b) => b.r < a.r ? b : a, dayRets[0] || {});
+      box.innerHTML = `<h3>績效表現（至 ${last.date || ''}，收盤價計算，不含配息）</h3>`
+        + kvGrid([
+          ['近 1 週', pctText(ret(5)), pctClass(ret(5))],
+          ['近 1 月', pctText(ret(21)), pctClass(ret(21))],
+          ['近 3 月', pctText(ret(63)), pctClass(ret(63))],
+          ['近 6 月', pctText(ret(126)), pctClass(ret(126))],
+          ['近 1 年', pctText(ret(250)), pctClass(ret(250))],
+          ['今年以來', pctText(ytd), pctClass(ytd)],
+          ['年化波動率', vol ? vol.toFixed(1) + '%' : '-'],
+          ['近1年最大回撤', pctText(maxDD), 'stock-down'],
+          ['最佳單日', best.date ? `${best.date} ${pctText(best.r)}` : '-', 'stock-up'],
+          ['最差單日', worst.date ? `${worst.date} ${pctText(worst.r)}` : '-', 'stock-down'],
+        ]);
+      return;
+    }
+
+    if (tabName.includes('行事曆')) {
+      let divs = [];
+      try {
+        const code = String(symbol).split('.')[0].toUpperCase();
+        const r = await fetch(`/api/dividends?symbol=${encodeURIComponent(code)}`);
+        if (r.ok) divs = ((await r.json()).dividends || []).filter(d => d.date && Number(d.amount) > 0)
+          .sort((a, b) => b.date.localeCompare(a.date));
+      } catch (e) { /* 下方顯示暫無 */ }
+      if (seq !== detailTabSeq) return;
+      const todayStr = new Date().toISOString().slice(0, 10);
+      const upcoming = divs.filter(d => d.date > todayStr).sort((a, b) => a.date.localeCompare(b.date));
+      box.innerHTML = `<h3>行事曆：除息日</h3>`
+        + kvGrid([['下一次除息', upcoming.length ? `${upcoming[0].date.replace(/-/g, '/')}（每股 ${fmtN(upcoming[0].amount)} 元）` : '尚未公布']])
+        + (divs.length
+          ? '<div style="height:14px"></div>' + tabTable(['除息日', '每股配息（元）'],
+              divs.slice(0, 10).map(d => `<tr><td>${d.date.replace(/-/g, '/')}${d.date > todayStr ? '（未到）' : ''}</td><td>${fmtN(d.amount)}</td></tr>`))
+          : '<p class="tab-note">配息資料暫時抓不到。</p>')
+        + '<p class="tab-note">除息日來源：Yahoo 配息紀錄；下一次除息在官方公布前不推測。</p>';
+      return;
+    }
+
+    if (tabName.includes('新聞')) {
+      const news = data.news || [];
+      box.innerHTML = `<h3>新聞（${name}）</h3>` + (news.length
+        ? news.map(n => { const esc = (t) => String(t || '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+            return `<div class="detail-news-item"><a href="${esc(n.link)}" target="_blank" rel="noopener">${esc(n.title)}</a><div class="detail-news-meta">${esc(n.publisher)}${n.time ? ' · ' + new Date(n.time).toLocaleString('zh-TW', { hour12: false }) : ''}</div></div>`; }).join('')
+          + '<p class="tab-note">來源：Google 新聞彙整，點標題開原文。</p>'
+        : '<p>新聞暫無資料（備援版不提供）。</p>');
+      return;
+    }
   }
 
   async function loadStockDetailRealData(symbol, quote) {
@@ -1594,7 +1928,7 @@
 
       const tr = document.createElement('tr');
       // 斑馬紋
-      if (index % 2 === 1) tr.style.background = '#fcfaf7';
+      if (index % 2 === 1) tr.style.background = 'rgba(255,255,255,0.03)';
       
       tr.innerHTML = `
         <td style="padding: 10px; font-weight: bold; color: var(--text-main);">${div.payYear || ''}</td>
@@ -1678,7 +2012,7 @@
       // 繪製漸層柱狀圖
       const grad = ctx.createLinearGradient(x, y, x, h - 40);
       grad.addColorStop(0, '#74b9ff');
-      grad.addColorStop(1, '#dfe6e9');
+      grad.addColorStop(1, '#2980b9');
       ctx.fillStyle = grad;
 
       // 圓角矩形
@@ -1687,13 +2021,13 @@
       ctx.fill();
 
       // 在柱子上標記配息值
-      ctx.fillStyle = '#2f3640';
+      ctx.fillStyle = '#e0e6e3';
       ctx.font = 'bold 11px sans-serif';
       ctx.textAlign = 'center';
       ctx.fillText(cashVal.toFixed(2), x + barWidth / 2, y - 6);
 
       // 繪製 X 軸年份
-      ctx.fillStyle = '#7f8c8d';
+      ctx.fillStyle = '#9fb3a8';
       ctx.font = '12px sans-serif';
       ctx.fillText(yr, x + barWidth / 2, h - 18);
     });
