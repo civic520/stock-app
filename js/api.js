@@ -39,20 +39,15 @@
   // ============================================================
   // TWSE 直連 JSONP — 不需 CORS Proxy，更快更穩定
   // ============================================================
-  async function fetchTWSEViaJSONP(exCh, timeout = 8000) {
+  async function fetchTWSEViaJSONP(exCh, timeout = 3000) {
+    // TWSE MIS 只認 jsoncallback；只試這一種、3 秒逾時，失敗立刻切 Proxy，
+    // 不再逐一試 callback/jsonp 各等 8 秒（舊版最壞約 24 秒才放棄）
     const url = `https://mis.twse.com.tw/stock/api/getStockInfo.jsp?ex_ch=${exCh}&json=1&delay=0&_=${Date.now()}`;
-    const callbacks = ['jsoncallback', 'callback', 'jsonp'];
-    for (const cb of callbacks) {
-      try {
-        const data = await fetchJSONP(url, timeout, cb);
-        if (data && Array.isArray(data.msgArray)) {
-          return data;
-        }
-      } catch (err) {
-        console.warn(`[TWSE] JSONP (${cb}) 失敗:`, err.message);
-      }
+    const data = await fetchJSONP(url, timeout, 'jsoncallback');
+    if (data && Array.isArray(data.msgArray)) {
+      return data;
     }
-    throw new Error('所有 JSONP 回呼方式皆失敗');
+    throw new Error('JSONP 回傳格式異常');
   }
 
   // ============================================================
@@ -109,7 +104,7 @@
 
     const tryProxy = async (proxy) => {
       const url = proxy ? `${proxy}${encodeURIComponent(targetUrl)}` : targetUrl;
-      const response = await fetchWithTimeout(url, 12000);
+      const response = await fetchWithTimeout(url, 6000);
       if (!response.ok) throw new Error(`HTTP ${response.status}`);
       const text = await response.text();
       let parsed;
@@ -134,17 +129,13 @@
       return parsed;
     };
 
-    // 分批並行嘗試 (每次 3 個)
-    for (let i = 0; i < orderedProxies.length; i += 3) {
-      const batch = orderedProxies.slice(i, i + 3).map(p => tryProxy(p).catch(err => {
-        console.warn(`[Proxy] 失敗: ${p}`, err.message);
-        return null;
-      }));
-      const results = await Promise.all(batch);
-      const success = results.find(r => r !== null);
-      if (success) return success;
+    // 全部代理同時競速，最快成功者勝出，不等最慢的逾時
+    // （舊版 Promise.all 等整批，最慢 12 秒才判定）
+    try {
+      return await Promise.any(orderedProxies.map(p => tryProxy(p)));
+    } catch (e) {
+      throw new Error('所有代理連線失敗');
     }
-    throw new Error('所有代理連線失敗');
   }
 
   async function fetchTWSEQuotes(normalizedSymbols) {
@@ -159,7 +150,7 @@
 
     // 策略 1：直接 JSONP (最快，不需 Proxy)
     try {
-      const data = await withRetry(() => fetchTWSEViaJSONP(exCh, 8000), 1, 1000);
+      const data = await fetchTWSEViaJSONP(exCh, 3000);
       console.log(`[TWSE] JSONP 直連成功`);
       return parseTWSEQuoteData(data, normalizedSymbols);
     } catch (e) {
@@ -242,7 +233,7 @@
   //   https://developer.fugle.tw/
   // ============================================================
   function getFugleApiKey() {
-    return localStorage.getItem('fugle_api_key') || 'NmY0ZmNhYzYtM2JlMS00Yzc3LWE1YTAtN2M5NmRlNGUzYWMyIGIyNDUyODRjLTI2MWEtNDA5NS1hMDQ0LTJmNDEwNTU4ZDUwMw==';
+    return localStorage.getItem('fugle_api_key') || '';
   }
 
   async function fetchFugleQuoteDirect(code) {
@@ -901,11 +892,43 @@
     }
   }
 
+  // 同步讀本機快取報價（stale-while-revalidate 首屏秒渲染用）
+  // 全部代號都有快取才回傳，缺任一檔回 null 走正常抓取
+  function getCachedQuotesSync(symbols) {
+    const results = {};
+    for (const s of symbols) {
+      let sym = s.toUpperCase().trim();
+      if (!sym.includes('.')) sym = `${sym}.TW`;
+      try {
+        const parsed = JSON.parse(localStorage.getItem(`cached_quote_${sym}`));
+        if (!parsed || !(parsed.price > 0)) return null;
+        parsed.offline = true;
+        results[sym] = parsed;
+      } catch (e) {
+        return null;
+      }
+    }
+    return results;
+  }
+
+  // 同步讀配息快取（portfolio 首屏秒算損益用；舊版有引用但未定義/匯出）
+  function getCachedDividendsSync(symbol) {
+    let sym = symbol.toUpperCase().trim();
+    if (!sym.includes('.')) sym = `${sym}.TW`;
+    try {
+      const cached = localStorage.getItem(`cached_dividends_${sym}`);
+      if (cached) return JSON.parse(cached).data || [];
+    } catch (e) {}
+    return [];
+  }
+
   window.StockAPI = {
     fetchJSONP,
     fetchTWSEViaJSONP,
     fetchStockQuote: fetchSingleStockQuote,
     fetchBatchQuotes,
+    getCachedQuotesSync,
+    getCachedDividendsSync,
     searchStock,
     initializeLocalStockDictionary,
     fetchWithProxyFallback,
