@@ -515,6 +515,7 @@
             <div style="text-align: right;">${formatQuoteVal(quote.volume, 0)}</div>
             <div style="text-align: right; font-size: 12px; color: var(--text-sub);">${quote.time || '-'}${quote.offline ? ' (快取)' : ''}</div>
             <div class="col-actions">
+              <button class="move-stock-btn" data-dir="-1" title="上移">▲</button><button class="move-stock-btn" data-dir="1" title="下移">▼</button>
               <button class="delete-stock-btn" title="從自選股移除">✕</button>
             </div>
           `;
@@ -544,6 +545,7 @@
             </div>
             <div class="col-tx-count">${calc.txCount} 筆</div>
             <div class="col-actions">
+              <button class="move-stock-btn" data-dir="-1" title="上移">▲</button><button class="move-stock-btn" data-dir="1" title="下移">▼</button>
               <button class="delete-stock-btn" title="從自選股移除">✕</button>
             </div>
           `;
@@ -819,6 +821,20 @@
       if (sortOrder === 'custom') {
         enableStockDragDrop(container);
       }
+      // 上下移動按鈕（手機也可用）：交換列順序並存為自訂排序，不重讀資料
+      container.querySelectorAll('.move-stock-btn').forEach(btn => {
+        btn.addEventListener('click', (e) => {
+          e.stopPropagation();
+          const row = btn.closest('.stock-row');
+          if (!row) return;
+          const dir = Number(btn.dataset.dir);
+          const sibling = dir < 0 ? row.previousElementSibling : row.nextElementSibling;
+          if (!sibling || !sibling.classList.contains('stock-row')) return;
+          if (dir < 0) container.insertBefore(row, sibling);
+          else container.insertBefore(sibling, row);
+          saveCustomOrder(container);
+        });
+      });
 
       // ── 第二階段（背景）：抓最新配息，補算損益後原地更新數字 ──
       // 首屏已用快取配息秒渲染；這裡不重建 DOM，只更新總覽與每列損益，
