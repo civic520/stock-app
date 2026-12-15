@@ -74,8 +74,11 @@
       refreshPortfolio();
     });
     
+    // 交易儲存後不重讀持股區（拖慢連續輸入）：只顯示提醒，
+    // 等使用者按「立即更新」或自動重整時間到才納入計算
     window.StockTransaction.initTransaction(() => {
-      refreshPortfolio();
+      pendingTxCount++;
+      showTxPendingNotice();
     });
 
     // 抓取並更新動作列右側的大盤指數
@@ -419,7 +422,29 @@
     }
   }
 
+  let pendingTxCount = 0;
+  function showTxPendingNotice() {
+    let el = document.getElementById('tx-pending-notice');
+    if (!el) {
+      el = document.createElement('div');
+      el.id = 'tx-pending-notice';
+      el.style.cssText = 'position:fixed; left:50%; transform:translateX(-50%); bottom:18px; z-index:9999;'
+        + 'background:#3a2c07; color:#ffd97a; border:1px solid #a67c00; border-radius:8px;'
+        + 'padding:10px 16px; font-size:13px; box-shadow:0 4px 16px rgba(0,0,0,0.5); max-width:92vw; text-align:center;';
+      document.body.appendChild(el);
+    }
+    el.textContent = `已儲存 ${pendingTxCount} 筆交易變更，持股區尚未更新。全部輸入完請按「立即更新」，或等自動重整時間到後納入計算。`;
+    el.style.display = 'block';
+  }
+  function clearTxPendingNotice() {
+    pendingTxCount = 0;
+    const el = document.getElementById('tx-pending-notice');
+    if (el) el.style.display = 'none';
+  }
+
   async function refreshPortfolio(force = false, fromMemory = false, localOnly = false) {
+    // 完整重讀（手動立即更新/自動重整/切群組）時，新交易已納入，清除提醒
+    if (!fromMemory && !localOnly) clearTxPendingNotice();
     // 編輯持股分頁中：只重讀本機（不抓報價/配息），保持編輯秒開秒存
     if (window.activeSubTab === 'edit' && window.StockPortfolio?.renderEditMode) {
       await window.StockPortfolio.renderEditMode(activeGroupId);
