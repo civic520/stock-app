@@ -105,6 +105,29 @@ async function fetchNews(code, name) {
   } catch (e) { return []; }
 }
 
+
+async function fetchExDividend(code) {
+  // 證交所除權除息預告表：已公布、尚未除息的日期與現金股利（Yahoo 歷史配息不含未來已公布者）
+  try {
+    const fmt = (d) => taipeiDateStr(d);
+    const now = new Date();
+    const end = new Date(now.getTime() + 120 * 86400000);
+    const j = await fetchJson(`https://www.twse.com.tw/exchangeReport/TWT48U?response=json&strDate=${fmt(now)}&endDate=${fmt(end)}`);
+    if (!j || !Array.isArray(j.data)) return null;
+    const row = j.data.find(r => String(r[1]).trim() === code);
+    if (!row) return null;
+    const m = String(row[0]).match(/(\d+)年(\d+)月(\d+)日/);
+    if (!m) return null;
+    const year = Number(m[1]) + 1911;
+    return {
+      date: `${year}-${String(m[2]).padStart(2, '0')}-${String(m[3]).padStart(2, '0')}`,
+      type: String(row[3] || '').trim(),
+      cashDividend: num(row[7]),
+      stockDividendRate: num(row[4]),
+    };
+  } catch (e) { return null; }
+}
+
 module.exports = async (req, res) => {
   const symbol = String((req.query && req.query.symbol) || '').toUpperCase();
   if (!/^[0-9A-Z]{4,6}(\.TW|\.TWO)?$/.test(symbol)) {
@@ -114,12 +137,13 @@ module.exports = async (req, res) => {
   const sym = symbol.includes('.') ? symbol : `${code}.TW`;
   const otc = sym.endsWith('.TWO');
 
-  const [daily, intraday, institutional, valuation, news] = await Promise.all([
+  const [daily, intraday, institutional, valuation, news, exDividend] = await Promise.all([
     yahooChart(sym, '1d', '2y'),
     yahooChart(sym, '1m', '1d'),
     otc ? Promise.resolve([]) : fetchInstitutional(code),
     otc ? Promise.resolve(null) : fetchValuation(code),
     fetchNews(code, String((req.query && req.query.name) || '').slice(0, 30)),
+    otc ? Promise.resolve(null) : fetchExDividend(code),
   ]);
 
   let dailyRows = [];
@@ -155,6 +179,6 @@ module.exports = async (req, res) => {
 
   res.setHeader('Cache-Control', 's-maxage=300, stale-while-revalidate=600');
   return res.status(200).json({
-    symbol: sym, daily: dailyRows, hourlyVolume, institutional, valuation, news,
+    symbol: sym, daily: dailyRows, hourlyVolume, institutional, valuation, news, exDividend,
   });
 };
