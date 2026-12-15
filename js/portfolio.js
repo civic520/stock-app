@@ -3,6 +3,25 @@
   let expandedParentTxs = new Set(); // 記錄第二層折疊：哪些已平倉買入交易的「賣出子列」是展開狀態
   let renderPortfolioSeq = 0; // 渲染世代計數：背景配息回來時若世代已過期就丟棄，避免覆蓋使用者切換後的新畫面
 
+  function pnlColorClass(pnl) {
+    return pnl > 0 ? 'stock-up' : (pnl < 0 ? 'stock-down' : 'stock-flat');
+  }
+
+  function setSummaryUnrealized(el, pnl, costValue) {
+    if (!el) return;
+    const percent = costValue > 0 ? (pnl / costValue) * 100 : 0;
+    const prefix = pnl > 0 ? '▲' : (pnl < 0 ? '▼' : '');
+    el.className = `summary-value ${pnlColorClass(pnl)}`;
+    el.innerHTML = `${prefix} ${window.StockUtils.formatNumber(Math.abs(pnl), 2)} (${window.StockUtils.formatPercent(percent)})`;
+  }
+
+  function unrealizedLineHTML(label, calc, className) {
+    const prefix = calc.unrealizedPnL > 0 ? '▲' : (calc.unrealizedPnL < 0 ? '▼' : '');
+    const value = calc.totalShares > 0 ? `${prefix}${window.StockUtils.formatNumber(Math.abs(calc.unrealizedPnL), 2)}` : '-';
+    const percent = calc.totalShares > 0 ? `(${window.StockUtils.formatPercent(calc.unrealizedPnLPercent)})` : '';
+    return `<div class="pnl-line ${className} ${pnlColorClass(calc.unrealizedPnL)}"><span class="pnl-label">${label}</span><span class="pnl-val">${value}</span><span class="pnl-pct">${percent}</span></div>`;
+  }
+
   async function renderPortfolio(groupId, force = false) {
     const mySeq = ++renderPortfolioSeq;
     if (!window.txDateSortOrder) {
@@ -12,7 +31,8 @@
     const summaryValuation = document.getElementById('summary-valuation');
     const summaryTodayChange = document.getElementById('summary-today-change');
     const summaryRealized = document.getElementById('summary-realized');
-    const summaryUnrealized = document.getElementById('summary-unrealized');
+    const summaryUnrealizedWithDividends = document.getElementById('summary-unrealized-with-dividends');
+    const summaryUnrealizedWithoutDividends = document.getElementById('summary-unrealized-without-dividends');
 
     if (!container) return;
 
@@ -30,7 +50,8 @@
         if (summaryValuation) summaryValuation.textContent = '$0 TWD';
         if (summaryTodayChange) summaryTodayChange.innerHTML = '-';
         if (summaryRealized) summaryRealized.innerHTML = '-';
-        if (summaryUnrealized) summaryUnrealized.innerHTML = '-';
+        if (summaryUnrealizedWithDividends) summaryUnrealizedWithDividends.innerHTML = '-';
+        if (summaryUnrealizedWithoutDividends) summaryUnrealizedWithoutDividends.innerHTML = '-';
         return;
       }
 
@@ -49,14 +70,15 @@
 
       let portfolioItems = [];
       let totalMarketValue = 0;
-      let totalCostValue = 0;
+      let totalCostWithDividends = 0;
+      let totalCostWithoutDividends = 0;
       let totalTodayChange = 0;
       let totalRealizedPnL = 0;
-      let totalUnrealizedPnL = 0;
+      let totalUnrealizedWithDividends = 0;
+      let totalUnrealizedWithoutDividends = 0;
       let hasOffline = false;
 
-      // 讀取 localStorage 儲存的配息模式狀態 (預設為 include 含配息)
-      const includeDividends = localStorage.getItem('dividend_mode') !== 'exclude';
+      // 未實現損益同時計算含配息與不含配息兩種，不再用開關切換
       // 讀取 localStorage 儲存的稅費模式狀態 (預設為 include 扣除稅費)
       const includeExpenses = localStorage.getItem('expense_mode') !== 'exclude';
 
@@ -84,7 +106,7 @@
         }
         let quote = quotes[lookupKey];
         if (!quote || quote.price === 0) {
-          const tempCalc = window.StockUtils.calculatePortfolio(txs, 0, dividends, includeDividends, includeExpenses);
+          const tempCalc = window.StockUtils.calculatePortfolio(txs, 0, dividends, true, includeExpenses);
           quote = {
             symbol: stock.symbol,
             price: tempCalc.averageCost,
@@ -107,7 +129,8 @@
           hasOffline = true;
         }
 
-        const calc = window.StockUtils.calculatePortfolio(txs, quote.price, dividends, includeDividends, includeExpenses);
+        const calc = window.StockUtils.calculatePortfolio(txs, quote.price, dividends, true, includeExpenses);
+        const calcWithoutDividends = window.StockUtils.calculatePortfolio(txs, quote.price, dividends, false, includeExpenses);
 
         // 中文名稱自動導正機制
         let displayName = stock.name;
@@ -131,13 +154,16 @@
           displayName,
           quote,
           calc,
+          calcWithoutDividends,
           txs
         });
 
         totalMarketValue += calc.marketValue;
-        totalCostValue += (calc.totalShares * calc.averageCost);
+        totalCostWithDividends += (calc.totalShares * calc.averageCost);
+        totalCostWithoutDividends += (calcWithoutDividends.totalShares * calcWithoutDividends.averageCost);
         totalRealizedPnL += calc.realizedPnL;
-        totalUnrealizedPnL += calc.unrealizedPnL;
+        totalUnrealizedWithDividends += calc.unrealizedPnL;
+        totalUnrealizedWithoutDividends += calcWithoutDividends.unrealizedPnL;
 
         if (!quote.isOffline) {
           totalTodayChange += (calc.totalShares * quote.change);
@@ -218,13 +244,8 @@
         summaryTodayChange.innerHTML = `${prefix} ${window.StockUtils.formatNumber(Math.abs(totalTodayChange), 2)} (${window.StockUtils.formatPercent(todayChangePercent)})`;
       }
 
-      if (summaryUnrealized) {
-        const totalUnrealizedPercent = totalCostValue > 0 ? (totalUnrealizedPnL / totalCostValue) * 100 : 0;
-        const prefix = totalUnrealizedPnL > 0 ? '▲' : (totalUnrealizedPnL < 0 ? '▼' : '');
-        const colorClass = totalUnrealizedPnL > 0 ? 'stock-up' : (totalUnrealizedPnL < 0 ? 'stock-down' : 'stock-flat');
-        summaryUnrealized.className = `summary-value ${colorClass}`;
-        summaryUnrealized.innerHTML = `${prefix} ${window.StockUtils.formatNumber(Math.abs(totalUnrealizedPnL), 2)} (${window.StockUtils.formatPercent(totalUnrealizedPercent)})`;
-      }
+      setSummaryUnrealized(summaryUnrealizedWithDividends, totalUnrealizedWithDividends, totalCostWithDividends);
+      setSummaryUnrealized(summaryUnrealizedWithoutDividends, totalUnrealizedWithoutDividends, totalCostWithoutDividends);
 
       if (summaryRealized) {
         const prefix = totalRealizedPnL > 0 ? '▲' : (totalRealizedPnL < 0 ? '▼' : '');
@@ -278,7 +299,7 @@
       container.appendChild(tableHeader);
 
       portfolioItems.forEach(item => {
-        const { stock, displayName, quote, calc, txs } = item;
+        const { stock, displayName, quote, calc, calcWithoutDividends, txs } = item;
         const isExpanded = expandedStocks.has(stock.symbol);
 
         const row = document.createElement('div');
@@ -291,11 +312,6 @@
         const changeRealPrefix = quote.change > 0 ? '▲' : (quote.change < 0 ? '▼' : '');
         const priceText = quote.price > 0 ? window.StockUtils.formatNumber(quote.price, 2) : '-';
         const changeText = quote.price > 0 ? `${changeRealPrefix}${window.StockUtils.formatNumber(Math.abs(quote.change), 2)} (${quote.changePercent}%)` : '-';
-
-        const pnlColorClass = calc.unrealizedPnL > 0 ? 'stock-up' : (calc.unrealizedPnL < 0 ? 'stock-down' : 'stock-flat');
-        const pnlPrefix = calc.unrealizedPnL > 0 ? '▲' : (calc.unrealizedPnL < 0 ? '▼' : '');
-        const pnlValText = calc.totalShares > 0 ? `${pnlPrefix}${window.StockUtils.formatNumber(Math.abs(calc.unrealizedPnL), 2)}` : '-';
-        const pnlPercentText = calc.totalShares > 0 ? `(${window.StockUtils.formatPercent(calc.unrealizedPnLPercent)})` : '';
 
         const realizedColorClass = calc.realizedPnL > 0 ? 'stock-up' : (calc.realizedPnL < 0 ? 'stock-down' : 'stock-flat');
         const realizedPrefix = calc.realizedPnL > 0 ? '+' : '';
@@ -489,9 +505,9 @@
             <div class="col-avg-cost">${calc.totalShares > 0 ? window.StockUtils.formatNumber(calc.averageCost, 2) + ' TWD' : '-'}</div>
             <div class="col-market-val">${calc.totalShares > 0 ? window.StockUtils.formatNumber(calc.marketValue, 2) : '-'}</div>
             <div class="col-realized ${realizedColorClass}">${realizedText}</div>
-            <div class="col-unrealized ${pnlColorClass}">
-              <div class="pnl-val">${pnlValText}</div>
-              <div class="pnl-pct">${pnlPercentText}</div>
+            <div class="col-unrealized">
+              ${unrealizedLineHTML('含配息', calc, 'pnl-with-dividends')}
+              ${unrealizedLineHTML('不含配息', calcWithoutDividends, 'pnl-without-dividends')}
             </div>
             <div class="col-tx-count">${calc.txCount} 筆</div>
             <div class="col-actions">
@@ -776,9 +792,8 @@
       // 使用者展開的交易明細、勾選、捲動位置都不會被打斷
       refreshDividendsInBackground({
         mySeq, groupId, stocks, allTxsList, quotes,
-        includeDividends, includeExpenses,
-        summaryRealized, summaryUnrealized, summaryValuation,
-        totalMarketValue, totalCostValue, totalRealizedPnL, totalUnrealizedPnL
+        includeExpenses,
+        summaryRealized, summaryUnrealizedWithDividends, summaryUnrealizedWithoutDividends
       }).catch(e => console.warn('[Dividend BG] 背景更新失敗:', e.message));
 
       // 用快取秒渲染後，背景抓最新報價再重渲染一次（force 跳過快取）
@@ -798,7 +813,7 @@
 
   // 背景抓最新配息→重算→原地 patch 損益數字（不重建 DOM、不打斷展開/勾選/捲動）
   async function refreshDividendsInBackground(ctx) {
-    const { mySeq, groupId, stocks, allTxsList, quotes, includeDividends, includeExpenses } = ctx;
+    const { mySeq, groupId, stocks, allTxsList, quotes, includeExpenses } = ctx;
     if (!stocks || stocks.length === 0) return;
 
     // 4 檔一批，避免同時打爆免費 Proxy
@@ -817,8 +832,10 @@
     if (!container) return;
 
     let totalRealizedPnL = 0;
-    let totalUnrealizedPnL = 0;
-    let totalCostValue = 0;
+    let totalUnrealizedWithDividends = 0;
+    let totalUnrealizedWithoutDividends = 0;
+    let totalCostWithDividends = 0;
+    let totalCostWithoutDividends = 0;
     const perStock = [];
 
     for (let i = 0; i < stocks.length; i++) {
@@ -829,18 +846,19 @@
       if (!lookupKey.includes('.')) lookupKey = `${lookupKey}.TW`;
       const quote = quotes[lookupKey];
       const price = quote && quote.price > 0 ? quote.price : 0;
-      const calc = price > 0
-        ? window.StockUtils.calculatePortfolio(txs, price, dividends, includeDividends, includeExpenses)
-        : window.StockUtils.calculatePortfolio(txs, 0, dividends, includeDividends, includeExpenses);
-      perStock.push({ stock, calc });
-      totalCostValue += (calc.totalShares * calc.averageCost);
+      const calc = window.StockUtils.calculatePortfolio(txs, price, dividends, true, includeExpenses);
+      const calcWithoutDividends = window.StockUtils.calculatePortfolio(txs, price, dividends, false, includeExpenses);
+      perStock.push({ stock, calc, calcWithoutDividends });
+      totalCostWithDividends += (calc.totalShares * calc.averageCost);
+      totalCostWithoutDividends += (calcWithoutDividends.totalShares * calcWithoutDividends.averageCost);
       totalRealizedPnL += calc.realizedPnL;
-      totalUnrealizedPnL += calc.unrealizedPnL;
+      totalUnrealizedWithDividends += calc.unrealizedPnL;
+      totalUnrealizedWithoutDividends += calcWithoutDividends.unrealizedPnL;
     }
     if (mySeq !== renderPortfolioSeq) return;
 
     // 原地更新每列的損益欄（holdings 明細視圖才有這些欄；summary 視圖只有報價，不需更新）
-    perStock.forEach(({ stock, calc }) => {
+    perStock.forEach(({ stock, calc, calcWithoutDividends }) => {
       const row = container.querySelector(`.stock-row[data-symbol="${CSS.escape(stock.symbol)}"]`);
       if (!row) return;
       const realizedEl = row.querySelector('.col-realized');
@@ -851,26 +869,15 @@
           ? `${calc.realizedPnL > 0 ? '+' : ''}${window.StockUtils.formatNumber(calc.realizedPnL, 2)}`
           : '-';
       }
-      const unrealEl = row.querySelector('.col-unrealized');
-      if (unrealEl) {
-        const pc = calc.unrealizedPnL > 0 ? 'stock-up' : (calc.unrealizedPnL < 0 ? 'stock-down' : 'stock-flat');
-        const pp = calc.unrealizedPnL > 0 ? '▲' : (calc.unrealizedPnL < 0 ? '▼' : '');
-        unrealEl.className = `col-unrealized ${pc}`;
-        const valEl = unrealEl.querySelector('.pnl-val');
-        const pctEl = unrealEl.querySelector('.pnl-pct');
-        if (valEl) valEl.textContent = calc.totalShares > 0 ? `${pp}${window.StockUtils.formatNumber(Math.abs(calc.unrealizedPnL), 2)}` : '-';
-        if (pctEl) pctEl.textContent = calc.totalShares > 0 ? `(${window.StockUtils.formatPercent(calc.unrealizedPnLPercent)})` : '';
-      }
+      const withEl = row.querySelector('.pnl-with-dividends');
+      if (withEl) withEl.outerHTML = unrealizedLineHTML('含配息', calc, 'pnl-with-dividends');
+      const withoutEl = row.querySelector('.pnl-without-dividends');
+      if (withoutEl) withoutEl.outerHTML = unrealizedLineHTML('不含配息', calcWithoutDividends, 'pnl-without-dividends');
     });
 
     // 更新頂部總覽的損益（市值/今日漲跌不受配息影響，不動）
-    if (ctx.summaryUnrealized) {
-      const pct = totalCostValue > 0 ? (totalUnrealizedPnL / totalCostValue) * 100 : 0;
-      const prefix = totalUnrealizedPnL > 0 ? '▲' : (totalUnrealizedPnL < 0 ? '▼' : '');
-      const cc = totalUnrealizedPnL > 0 ? 'stock-up' : (totalUnrealizedPnL < 0 ? 'stock-down' : 'stock-flat');
-      ctx.summaryUnrealized.className = `summary-value ${cc}`;
-      ctx.summaryUnrealized.innerHTML = `${prefix} ${window.StockUtils.formatNumber(Math.abs(totalUnrealizedPnL), 2)} (${window.StockUtils.formatPercent(pct)})`;
-    }
+    setSummaryUnrealized(ctx.summaryUnrealizedWithDividends, totalUnrealizedWithDividends, totalCostWithDividends);
+    setSummaryUnrealized(ctx.summaryUnrealizedWithoutDividends, totalUnrealizedWithoutDividends, totalCostWithoutDividends);
     if (ctx.summaryRealized) {
       const prefix = totalRealizedPnL > 0 ? '▲' : (totalRealizedPnL < 0 ? '▼' : '');
       const cc = totalRealizedPnL > 0 ? 'stock-up' : (totalRealizedPnL < 0 ? 'stock-down' : 'stock-flat');
