@@ -402,6 +402,23 @@
     return localStorage.getItem('stock_app_force_update') === 'true';
   }
 
+  // 伺服器端報價（GitHub Actions 抓 MIS 寫 quotes.json）：同源讀取，不受 CORS/JSONP 限制
+  async function fetchServerQuotes(normalized) {
+    const r = await fetch('quotes.json?_=' + Date.now());
+    if (!r.ok) throw new Error('quotes.json ' + r.status);
+    const j = await r.json();
+    const out = {};
+    normalized.forEach(sym => {
+      const code = sym.split('.')[0].toLowerCase();
+      const q = j.quotes && j.quotes[code];
+      if (q && q.price > 0) out[sym] = { symbol: sym, price: q.price, prevClose: q.prev,
+        change: q.change, changePercent: q.prev ? q.change / q.prev * 100 : 0,
+        open: q.open, high: q.high, low: q.low, volume: q.vol, time: q.time, source: 'server' };
+    });
+    if (!Object.keys(out).length) throw new Error('quotes.json 無資料');
+    return out;
+  }
+
   async function fetchBatchQuotes(symbols, force = false) {
     if (!symbols || symbols.length === 0) return {};
 
@@ -412,11 +429,17 @@
     });
 
     const results = {};
+    try {
+      const server = await fetchServerQuotes(normalized);
+      if (Object.keys(server).length >= normalized.length) return server;
+      Object.assign(results, server);
+    } catch (e) { console.warn('[ServerQuotes] 失敗，走原備援鏈:', e.message); }
     const useCacheOnly = !force && !isMarketOpen() && !isForceUpdateEnabled();
     const lastCloseTime = getLastMarketCloseTime();
 
     const symbolsToFetch = [];
     normalized.forEach(sym => {
+      if (results[sym] && results[sym].price > 0) return; // 伺服器報價已覆蓋
       const cacheKey = `cached_quote_${sym}`;
       const cachedData = localStorage.getItem(cacheKey);
       if (useCacheOnly && cachedData) {
