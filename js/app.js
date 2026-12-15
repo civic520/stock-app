@@ -1523,7 +1523,7 @@
           <p><strong>股利</strong>：歷年配息與殖利率（以現價計）。</p>
           <p><strong>基本</strong>：本益比、殖利率、股價淨值比（證交所）與 52 週高低；ETF 無本益比等欄位時顯示「-」。</p>
           <p><strong>績效表現</strong>：各期間漲跌幅、年化波動與近一年最大回撤，皆以收盤價計算。</p>
-          <p><strong>持股分析</strong>：你各群組對這檔的持股、成本與損益（本機資料，不上傳）。</p>
+          <p><strong>持股分析</strong>：這檔 ETF 的前十大成分股與權重、產業配置（個股無成分股，請看籌碼頁籤）。</p>
           <p><strong>行事曆</strong>：歷次除息日；下一次除息未公布前不推測日期。</p>
           <p><strong>新聞</strong>：Google 新聞彙整，點標題開原文。</p>
           <p class="tab-note">所有數字皆為公開資料來源即時抓取，抓不到時顯示「-」或「暫無資料」，不以模擬數字代替。本頁僅供參考，不構成投資建議。</p>
@@ -1532,28 +1532,45 @@
     }
 
     if (tabName.includes('持股分析')) {
+      // 持股分析＝這檔 ETF 抱了哪些成分股、各佔多少（非個人持股）
+      const code = String(symbol).split('.')[0].toUpperCase();
+      if (!code.startsWith('00')) {
+        box.innerHTML = `<h3>持股分析</h3><p>${name}（${code}）是個股，沒有成分股持股；法人持股動向請看「籌碼」頁籤的三大法人買賣超。</p>`;
+        return;
+      }
       try {
-        const groups = await window.StockDB.getAllGroups();
-        const rows = [];
-        let totShares = 0, totValue = 0, totUnreal = 0;
-        for (const g of groups) {
-          const txs = await window.StockDB.getTransactionsByStock(g.id, symbol);
-          if (!txs.length) continue;
-          const c = window.StockUtils.calculatePortfolio(txs, quote.price || 0, [], true, true);
-          const buys = txs.filter(t => t.type === 'buy');
-          const sells = txs.filter(t => t.type === 'sell');
-          rows.push(`<tr><td>${g.name || g.id}</td><td>${fmtN(c.totalShares, 0)} 股</td><td>${fmtN(c.averageCost)}</td><td>${fmtN(c.marketValue, 0)}</td><td class="${pctClass(c.unrealizedPnL)}">${fmtN(c.unrealizedPnL, 0)} (${pctText(c.unrealizedPnLPercent)})</td><td class="${pctClass(c.realizedPnL)}">${fmtN(c.realizedPnL, 0)}</td><td>${buys.length} 買 / ${sells.length} 賣</td></tr>`);
-          totShares += c.totalShares; totValue += c.marketValue; totUnreal += c.unrealizedPnL;
-        }
+        const r = await fetch(`/api/etf-holdings?symbol=${encodeURIComponent(code)}`);
+        if (!r.ok) throw new Error('etf-holdings ' + r.status);
+        const d = await r.json();
         if (seq !== detailTabSeq) return;
-        box.innerHTML = `<h3>持股分析（${name} ${String(symbol).split('.')[0]}）</h3>` + (rows.length
-          ? kvGrid([['總持有股數', `${fmtN(totShares, 0)} 股`], ['總市值', `$${fmtN(totValue, 0)}`], ['未實現損益（不含配息）', fmtN(totUnreal, 0), pctClass(totUnreal)]])
-            + '<div style="height:14px"></div>'
-            + tabTable(['群組', '持有股數', '成本均價', '市值', '未實現損益', '已實現損益', '交易筆數'], rows)
-            + '<p class="tab-note">成本均價與損益以本機交易紀錄計算（扣手續費與交易稅，不含配息）；配息含入損益請看持股明細的「含配息」欄。</p>'
-          : '<p>各群組都沒有這檔的交易紀錄。</p>');
+        const holdings = d.holdings || [];
+        if (!holdings.length) {
+          box.innerHTML = `<h3>持股分析（${name} ${code}）</h3><p>成分股資料暫無（備援版不提供，或來源尚未公布）。</p>`;
+          return;
+        }
+        const topSum = holdings.reduce((sum, h) => sum + h.weight, 0);
+        const maxW = holdings[0].weight || 1;
+        const bar = (w) => `<div style="display:inline-block;vertical-align:middle;width:90px;height:8px;background:rgba(255,255,255,0.08);border-radius:4px;margin-right:8px;"><div style="width:${Math.max(2, w / maxW * 100).toFixed(1)}%;height:100%;background:var(--primary-color);border-radius:4px;"></div></div>`;
+        let html = `<h3>持股分析（${name} ${code}）前十大成分股${d.holdingsDate ? ' · ' + d.holdingsDate : ''}</h3>`
+          + kvGrid([
+            ['第一大持股', `${holdings[0].name} ${holdings[0].weight.toFixed(2)}%`],
+            ['前三大合計', holdings.slice(0, 3).reduce((sum, h) => sum + h.weight, 0).toFixed(2) + '%'],
+            ['前十大合計', topSum.toFixed(2) + '%'],
+            ['其餘成分股', Math.max(0, 100 - topSum).toFixed(2) + '%'],
+          ])
+          + '<div style="height:14px"></div>'
+          + tabTable(['排名', '成分股', '權重', '持有股數'],
+              holdings.map((h, i) => `<tr><td>${i + 1}</td><td>${h.name}（${h.code}）</td><td>${bar(h.weight)}${h.weight.toFixed(2)}%</td><td>${fmtN(h.shares, 0)}</td></tr>`));
+        if ((d.sectors || []).length) {
+          const maxS = d.sectors[0].weight || 1;
+          html += `<h3 style="margin-top:20px;">產業配置${d.sectorDate ? ' · ' + d.sectorDate : ''}</h3>`
+            + tabTable(['產業', '比例'],
+                d.sectors.map(sec => `<tr><td>${sec.name}</td><td><div style="display:inline-block;vertical-align:middle;width:90px;height:8px;background:rgba(255,255,255,0.08);border-radius:4px;margin-right:8px;"><div style="width:${Math.max(2, sec.weight / maxS * 100).toFixed(1)}%;height:100%;background:#5dade2;border-radius:4px;"></div></div>${sec.weight.toFixed(2)}%</td></tr>`));
+        }
+        html += '<p class="tab-note">來源：MoneyDJ ETF 持股明細，前十大成分股每日更新、產業配置每月更新；權重為佔基金淨資產比例。</p>';
+        box.innerHTML = html;
       } catch (e) {
-        if (seq === detailTabSeq) box.innerHTML = '<p>持股資料讀取失敗。</p>';
+        if (seq === detailTabSeq) box.innerHTML = '<h3>持股分析</h3><p>成分股資料暫時抓不到，請稍後再試。</p>';
       }
       return;
     }
