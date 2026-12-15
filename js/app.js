@@ -456,9 +456,11 @@
       await window.StockPortfolio.renderEditMode(activeGroupId);
       return;
     }
-    await window.StockPortfolio.renderPortfolio(activeGroupId, force);
-    // 同步更新大盤行情（摘要資料更新時，大盤行情一併更新）
-    await updateBroadMarketBadge(force);
+    // 組合與大盤並行抓取，不再串行等組合渲染完才抓大盤
+    await Promise.all([
+      window.StockPortfolio.renderPortfolio(activeGroupId, force),
+      updateBroadMarketBadge(force)
+    ]);
   }
 
   function bindHeaderActions() {
