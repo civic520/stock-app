@@ -1151,6 +1151,20 @@
         return;
       }
 
+      // 與摘要/明細一致：有自訂順序就照自訂順序排
+      const customOrder = JSON.parse(localStorage.getItem('stock_app_custom_order') || '[]');
+      if (customOrder.length > 0) {
+        const orderMap = new Map(customOrder.map((sym, i) => [sym, i]));
+        stocks.sort((a, b) => {
+          const ai = orderMap.get(a.symbol);
+          const bi = orderMap.get(b.symbol);
+          if (ai !== undefined && bi !== undefined) return ai - bi;
+          if (ai !== undefined) return -1;
+          if (bi !== undefined) return 1;
+          return 0;
+        });
+      }
+
       const [allTxsList, allDictStocks] = await Promise.all([
         Promise.all(stocks.map(s => window.StockDB.getTransactionsByStock(groupId, s.symbol))),
         Promise.all(stocks.map(s => window.StockDB.getStockFromDictionary(s.symbol)))
@@ -1183,6 +1197,7 @@
         // 與持股明細相同的兩層結構：.stock-row 包裹 summary + details
         const row = document.createElement('div');
         row.className = `stock-row ${isExpanded ? 'is-expanded' : ''}`;
+        row.dataset.symbol = stock.symbol;
 
         const summaryRow = document.createElement('div');
         summaryRow.className = 'stock-row-summary view-edit';
@@ -1196,6 +1211,7 @@
           <div class="col-shares">${totalShares > 0 ? window.StockUtils.formatNumber(totalShares, 0) + ' 股' : '-'}</div>
           <div class="col-tx-count">${txs.length} 筆</div>
           <div class="col-actions">
+            <button class="move-stock-btn" data-dir="-1" title="上移">▲</button><button class="move-stock-btn" data-dir="1" title="下移">▼</button>
             <button class="add-tx-btn">新增交易</button>
             <button class="delete-stock-btn" title="從自選股移除">✕</button>
           </div>
@@ -1234,7 +1250,7 @@
 
         // 與持股明細一致：點擊整列即展開/收合交易明細（不開個股詳情、不抓報價）
         summaryRow.addEventListener('click', (e) => {
-          if (e.target.closest('.add-tx-btn') || e.target.closest('.delete-stock-btn')) return;
+          if (e.target.closest('.add-tx-btn') || e.target.closest('.delete-stock-btn') || e.target.closest('.move-stock-btn')) return;
           toggleExpand();
         });
 
@@ -1258,6 +1274,21 @@
         if (isExpanded) insertDetails();
 
         container.appendChild(row);
+      });
+
+      // 編輯持股上下移動：與摘要/明細共用自訂順序，兩邊同步
+      container.querySelectorAll('.move-stock-btn').forEach(btn => {
+        btn.addEventListener('click', (e) => {
+          e.stopPropagation();
+          const row = btn.closest('.stock-row');
+          if (!row) return;
+          const dir = Number(btn.dataset.dir);
+          const sibling = dir < 0 ? row.previousElementSibling : row.nextElementSibling;
+          if (!sibling || !sibling.classList.contains('stock-row')) return;
+          if (dir < 0) container.insertBefore(row, sibling);
+          else container.insertBefore(sibling, row);
+          saveCustomOrder(container);
+        });
       });
     } catch (err) {
       console.error(err);
