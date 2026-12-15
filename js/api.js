@@ -431,35 +431,31 @@
     });
 
     const results = {};
-    try {
-      const server = await fetchServerQuotes(normalized);
-      if (Object.keys(server).length >= normalized.length) return server;
-      Object.assign(results, server);
-    } catch (e) { console.warn('[ServerQuotes] 失敗，走原備援鏈:', e.message); }
     const useCacheOnly = !force && !isMarketOpen() && !isForceUpdateEnabled();
     const lastCloseTime = getLastMarketCloseTime();
 
-    const symbolsToFetch = [];
-    normalized.forEach(sym => {
-      if (results[sym] && results[sym].price > 0) return; // 伺服器報價已覆蓋
-      const cacheKey = `cached_quote_${sym}`;
-      const cachedData = localStorage.getItem(cacheKey);
-      if (useCacheOnly && cachedData) {
+    // 收盤後（13:35 後、盤前、假日）：快取已是最近一個交易日收盤後抓的就直接用，不連網重抓。
+    // 收盤價不會再變，重開網頁免等報價；按「更新」強制刷新（force）不受此限。
+    if (useCacheOnly) {
+      normalized.forEach(sym => {
         try {
-          const parsed = JSON.parse(cachedData);
+          const parsed = JSON.parse(localStorage.getItem(`cached_quote_${sym}`) || 'null');
           if (parsed && parsed.price > 0 && parsed.fetchTime && parsed.fetchTime >= lastCloseTime) {
             parsed.offline = true;
             results[sym] = parsed;
-          } else {
-            symbolsToFetch.push(sym);
           }
-        } catch (e) {
-          symbolsToFetch.push(sym);
-        }
-      } else {
-        symbolsToFetch.push(sym);
-      }
-    });
+        } catch (e) { /* 快取損壞就走抓取 */ }
+      });
+      if (Object.keys(results).length >= normalized.length) return results;
+    }
+
+    const missing = normalized.filter(sym => !results[sym]);
+    try {
+      const server = await fetchServerQuotes(missing);
+      Object.assign(results, server);
+    } catch (e) { console.warn('[ServerQuotes] 失敗，走原備援鏈:', e.message); }
+
+    const symbolsToFetch = normalized.filter(sym => !(results[sym] && results[sym].price > 0));
 
     if (symbolsToFetch.length > 0) {
       // 先透過 TWSE 查詢所有代號（包含大盤指數），TWSE JSONP 也支援 tse_t00.tw 等指數
