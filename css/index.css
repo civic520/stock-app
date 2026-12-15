@@ -3964,3 +3964,36 @@ body.force-mobile .stock-row.is-sold-out .col-info {
 }
 body.force-mobile .col-expand { text-align: center !important; }
 body.force-mobile .col-info { padding-left: 4px !important; }
+
+/* 手機版凍結欄撐滿列高：持股明細兩行股價不從股名上下透出 */
+@media (max-width: 768px) {
+  .stock-table-header, .stock-row-summary { align-items: stretch !important; }
+  .stock-table-header > div, .stock-row-summary > div {
+    display: flex !important;
+    flex-direction: column;
+    justify-content: center;
+  }
+  .stock-table-header .col-expand, .stock-row-summary .col-expand {
+    align-items: center;
+  }
+  .stock-row-summary .col-actions {
+    flex-direction: row;
+    align-items: center;
+    justify-content: flex-end;
+  }
+}
+body.force-mobile .stock-table-header,
+body.force-mobile .stock-row-summary { align-items: stretch !important; }
+body.force-mobile .stock-table-header > div,
+body.force-mobile .stock-row-summary > div {
+  display: flex !important;
+  flex-direction: column;
+  justify-content: center;
+}
+body.force-mobile .stock-table-header .col-expand,
+body.force-mobile .stock-row-summary .col-expand { align-items: center; }
+body.force-mobile .stock-row-summary .col-actions {
+  flex-direction: row;
+  align-items: center;
+  justify-content: flex-end;
+}
