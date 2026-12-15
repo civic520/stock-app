@@ -644,7 +644,18 @@ body {
   gap: 6px;
 }
 
-.stock-row-summary.view-edit .delete-stock-btn {
+.stock-row-summary.view-edit .move-stock-btn {
+  background: transparent;
+  border: none;
+  color: var(--text-sub);
+  font-size: 11px;
+  cursor: pointer;
+  padding: 3px 2px;
+  border-radius: 4px;
+}
+.move-stock-btn:hover { color: var(--primary-color); background: rgba(255,255,255,0.06); }
+
+.delete-stock-btn {
   display: flex;
 }
 
