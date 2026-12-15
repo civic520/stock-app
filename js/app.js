@@ -64,6 +64,9 @@
       console.error('資料庫初始化失敗', e);
     }
 
+    // 台股字典背景初始化提早啟動，狀態燈不用等持股載入完才轉綠
+    initLocalDictionary();
+
     await refreshGroups();
     await refreshPortfolio();
 
@@ -81,8 +84,6 @@
     bindHeaderActions();
     bindSettingsModal();
 
-    // 背景載入台股官方代號與中文名稱字典 (修復問題一與三，提升搜尋速度與中文名稱準確性)
-    initLocalDictionary();
     initAutoRefresh();
     initLayoutToggle();
     initPwaInstallPrompt();
