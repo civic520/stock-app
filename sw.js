@@ -1,4 +1,4 @@
-const CACHE_NAME = "tw-stock-tracker-v46";
+const CACHE_NAME = "tw-stock-tracker-v47";
 const ASSETS = [
   "./",
   "./index.html",
