@@ -3830,3 +3830,96 @@ body.force-mobile .pnl-line .pnl-val { font-size: 12px !important; }
 .detail-news-item a { color: var(--text-main); text-decoration: none; font-size: 14px; line-height: 1.5; }
 .detail-news-item a:hover { color: var(--primary-color); }
 .detail-news-meta { color: var(--text-sub); font-size: 12px; margin-top: 3px; }
+
+/* 手機版持股表欄寬修正：固定像素欄寬、數字不換行、標題與資料右對齊一致 */
+@media (max-width: 768px) {
+  .stock-table-header.view-holdings,
+  .stock-row-summary.view-holdings {
+    grid-template-columns: 36px 150px 110px 110px 130px 160px 150px 240px 80px 76px !important;
+    min-width: 1242px !important;
+  }
+  .stock-table-header.view-holdings.batch-mode-active,
+  .stock-row-summary.view-holdings.batch-mode-active {
+    grid-template-columns: 36px 30px 150px 110px 110px 130px 160px 150px 240px 80px 76px !important;
+    min-width: 1272px !important;
+  }
+  .stock-table-header.view-summary,
+  .stock-row-summary.view-summary {
+    grid-template-columns: 36px 150px 100px 90px 100px 80px 80px 90px 90px 90px 90px 110px 110px 76px !important;
+    min-width: 1292px !important;
+  }
+  .stock-table-header.view-summary.batch-mode-active,
+  .stock-row-summary.view-summary.batch-mode-active {
+    grid-template-columns: 36px 30px 150px 100px 90px 100px 80px 80px 90px 90px 90px 110px 110px 76px !important;
+    min-width: 1322px !important;
+  }
+  .stock-table-header, .stock-row-summary { background: var(--card-bg) !important; }
+  .stock-table-header > div, .stock-row-summary > div {
+    white-space: nowrap !important;
+    overflow: hidden;
+  }
+  .stock-table-header.view-holdings > div,
+  .stock-row-summary.view-holdings > div,
+  .stock-table-header.view-summary > div,
+  .stock-row-summary.view-summary > div {
+    text-align: right !important;
+    padding-left: 0 !important;
+    padding-right: 12px !important;
+  }
+  .stock-table-header .col-info, .stock-row-summary .col-info,
+  .stock-table-header .col-expand, .stock-row-summary .col-expand {
+    text-align: left !important;
+    padding-right: 0 !important;
+  }
+  .stock-table-header:not(.batch-mode-active) .col-info,
+  .stock-row-summary:not(.batch-mode-active) .col-info { left: 36px !important; }
+  .stock-table-header.batch-mode-active .col-batch-check,
+  .stock-row-summary.batch-mode-active .col-batch-check { left: 36px !important; }
+  .stock-table-header.batch-mode-active .col-info,
+  .stock-row-summary.batch-mode-active .col-info { left: 66px !important; }
+  .pnl-line { white-space: nowrap !important; justify-content: flex-end !important; }
+}
+body.force-mobile .stock-table-header.view-holdings,
+body.force-mobile .stock-row-summary.view-holdings {
+  grid-template-columns: 36px 150px 110px 110px 130px 160px 150px 240px 80px 76px !important;
+  min-width: 1242px !important;
+}
+body.force-mobile .stock-table-header.view-holdings.batch-mode-active,
+body.force-mobile .stock-row-summary.view-holdings.batch-mode-active {
+  grid-template-columns: 36px 30px 150px 110px 110px 130px 160px 150px 240px 80px 76px !important;
+  min-width: 1272px !important;
+}
+body.force-mobile .stock-table-header.view-summary,
+body.force-mobile .stock-row-summary.view-summary {
+  grid-template-columns: 36px 150px 100px 90px 100px 80px 80px 90px 90px 90px 90px 110px 110px 76px !important;
+  min-width: 1292px !important;
+}
+body.force-mobile .stock-table-header.view-summary.batch-mode-active,
+body.force-mobile .stock-row-summary.view-summary.batch-mode-active {
+  grid-template-columns: 36px 30px 150px 100px 90px 100px 80px 80px 90px 90px 90px 110px 110px 76px !important;
+  min-width: 1322px !important;
+}
+body.force-mobile .stock-table-header,
+body.force-mobile .stock-row-summary { background: var(--card-bg) !important; }
+body.force-mobile .stock-table-header > div,
+body.force-mobile .stock-row-summary > div {
+  white-space: nowrap !important;
+  overflow: hidden;
+  text-align: right !important;
+  padding-left: 0 !important;
+  padding-right: 12px !important;
+}
+body.force-mobile .stock-table-header .col-info,
+body.force-mobile .stock-row-summary .col-info,
+body.force-mobile .stock-table-header .col-expand,
+body.force-mobile .stock-row-summary .col-expand {
+  text-align: left !important;
+  padding-right: 0 !important;
+}
+body.force-mobile .stock-table-header:not(.batch-mode-active) .col-info,
+body.force-mobile .stock-row-summary:not(.batch-mode-active) .col-info { left: 36px !important; }
+body.force-mobile .stock-table-header.batch-mode-active .col-batch-check,
+body.force-mobile .stock-row-summary.batch-mode-active .col-batch-check { left: 36px !important; }
+body.force-mobile .stock-table-header.batch-mode-active .col-info,
+body.force-mobile .stock-row-summary.batch-mode-active .col-info { left: 66px !important; }
+body.force-mobile .pnl-line { white-space: nowrap !important; justify-content: flex-end !important; }
