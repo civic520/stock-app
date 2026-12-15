@@ -1,7 +1,7 @@
 name: quotes
+# 報價改走 Vercel /api/quotes 即時抓取，不再排程自動更新；
+# 保留手動觸發，需要時到 GitHub Actions 頁面按 Run workflow 更新 quotes.json 備援。
 on:
-  schedule:
-    - cron: "*/5 1-6 * * 1-5"
   workflow_dispatch:
 permissions:
   contents: write
