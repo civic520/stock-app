@@ -1947,7 +1947,8 @@ select:disabled {
    個股股利分頁樣式
    ============================================================ */
 .detail-dividend-container {
-  background: #ffffff;
+  background: var(--card-bg);
+  color: var(--text-main);
   border: 1px solid var(--border-color);
   border-radius: var(--border-radius);
   padding: 24px;
@@ -1990,7 +1991,7 @@ select:disabled {
 }
 
 .dividend-canvas-wrapper {
-  background: #fafafa;
+  background: rgba(255, 255, 255, 0.03);
   border: 1px dashed var(--border-color);
   border-radius: 6px;
   height: 260px;
@@ -2020,7 +2021,8 @@ select:disabled {
 }
 
 .dividend-summary-info {
-  background: #f8f9fa;
+  background: var(--hover-bg);
+  color: var(--text-main);
   padding: 10px 16px;
   border-radius: 6px;
   border-left: 4px solid var(--primary-color);
@@ -3791,3 +3793,29 @@ body.force-mobile .summary-board .summary-value { white-space: normal !important
 body.force-mobile .summary-pnl-label { font-size: 12px !important; white-space: nowrap !important; }
 body.force-mobile .summary-pnl-item .summary-value { font-size: clamp(13px, 4vw, 15px) !important; }
 body.force-mobile .pnl-line .pnl-val { font-size: 12px !important; }
+
+
+/* 個股明細其他功能頁籤 */
+.detail-tab-container {
+  background: var(--card-bg);
+  color: var(--text-main);
+  border: 1px solid var(--border-color);
+  border-radius: var(--border-radius);
+  padding: 20px;
+  margin-top: 16px;
+  overflow-x: auto;
+}
+.detail-tab-container h3 { font-size: 17px; margin-bottom: 12px; }
+.detail-tab-container .tab-note { color: var(--text-sub); font-size: 12px; margin-top: 10px; line-height: 1.6; }
+.detail-tab-table { width: 100%; border-collapse: collapse; font-size: 13px; white-space: nowrap; }
+.detail-tab-table th, .detail-tab-table td { border-bottom: 1px solid var(--border-color); padding: 8px 10px; text-align: right; color: var(--text-main); }
+.detail-tab-table th { background: var(--hover-bg); font-weight: 600; }
+.detail-tab-table th:first-child, .detail-tab-table td:first-child { text-align: left; }
+.detail-kv-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 10px; }
+.detail-kv { background: rgba(255,255,255,0.03); border: 1px solid var(--border-color); border-radius: 6px; padding: 10px 12px; }
+.detail-kv .k { color: var(--text-sub); font-size: 12px; margin-bottom: 4px; }
+.detail-kv .v { font-size: 17px; font-weight: 700; color: var(--text-main); }
+.detail-news-item { padding: 10px 0; border-bottom: 1px solid var(--border-color); }
+.detail-news-item a { color: var(--text-main); text-decoration: none; font-size: 14px; line-height: 1.5; }
+.detail-news-item a:hover { color: var(--primary-color); }
+.detail-news-meta { color: var(--text-sub); font-size: 12px; margin-top: 3px; }
