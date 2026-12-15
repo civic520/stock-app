@@ -572,12 +572,270 @@
   <div id="settings-modal" class="modal-overlay">
     <div class="modal-content">
       <div class="modal-header">
-        <h2>設定與雲端備份同步</h2>
+        <h2 style="display:flex; align-items:center; gap:8px;">設定與雲端備份同步
+          <button type="button" id="sync-help-btn" title="如何建立同步網址？" aria-label="如何建立同步網址？" style="background:none; border:none; cursor:pointer; color:var(--primary-color); padding:2px; display:inline-flex;">
+            <svg xmlns="http://www.w3.org/2000/svg" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><path d="M9.09 9a3 3 0 0 1 5.83 1c0 2-3 3-3 3"/><path d="M12 17h.01"/></svg>
+          </button>
+        </h2>
         <button id="settings-close" class="modal-close-btn">&times;</button>
       </div>
       <form id="settings-form">
         <div class="modal-body" style="max-height: 450px; overflow-y: auto;">
           
+
+          <!-- 雲端同步設定說明（點標題旁 ? 圖示展開） -->
+          <div id="sync-help-panel" style="display:none; border:1px solid var(--border-color); border-radius:8px; padding:14px; margin-bottom:16px; font-size:13px; line-height:1.75; color:var(--text-main);">
+            <p style="margin-bottom:10px;">雲端同步是選用功能：把持股資料備份到你自己的雲端，換裝置時可還原。兩種方案擇一即可，網址都存在本機瀏覽器，不會上傳到本站。</p>
+
+            <h3 style="margin:12px 0 6px;">方案 A：Google Apps Script Web App 網址（推薦）</h3>
+            <ol style="padding-left:20px; margin:0;">
+              <li>開啟 <a href="https://sheets.google.com/" target="_blank" rel="noopener" style="color:var(--primary-color);">Google 試算表</a>，建立新的空白試算表，記下網址中的試算表 ID（<code>/spreadsheets/d/【ID】/edit</code>）。</li>
+              <li>在試算表選單點「擴充功能 → Apps Script」，清空編輯器，貼上下方程式碼，並把第一行 <code>YOUR_SPREADSHEET_ID_HERE</code> 換成你的試算表 ID，按儲存。</li>
+              <li>點右上角「部署 → 新增部署」，齒輪選「網頁應用程式」；執行身分選「我」，誰有存取權選「所有人」（很重要，否則無法從外部呼叫）。</li>
+              <li>點「部署」並授權：選你的 Google 帳戶，若出現「Google 尚未驗證此應用程式」，點「進階 → 前往專案（不安全）→ 允許」。</li>
+              <li>複製「網頁應用程式網址」（<code>https://script.google.com/macros/s/.../exec</code>），貼回下方欄位，按「儲存設定」，再按「上傳至雲端」完成第一次備份。</li>
+            </ol>
+            <div style="margin:8px 0;">
+              <button type="button" class="btn-secondary sync-copy-code" data-target="sync-gas-code">複製 Apps Script 程式碼</button>
+            </div>
+            <details>
+              <summary style="cursor:pointer; color:var(--text-sub);">查看程式碼</summary>
+              <pre id="sync-gas-code" style="white-space:pre-wrap; word-break:break-all; max-height:220px; overflow:auto; background:rgba(255,255,255,0.04); padding:10px; border-radius:6px; font-size:11px;">const SPREADSHEET_ID = &quot;YOUR_SPREADSHEET_ID_HERE&quot;; // 請替換成您的試算表 ID
+
+function doPost(e) {
+  try {
+    const postData = JSON.parse(e.postData.contents);
+    const action = postData.action;
+    const payload = postData.payload;
+    
+    const ss = SpreadsheetApp.openById(SPREADSHEET_ID);
+    
+    if (action === &#x27;upload&#x27;) {
+      // 1. 完整 JSON 備份 (供 App 下載還原，每次都覆寫)
+      let backupSheet = ss.getSheetByName(&quot;BACKUP_DATA&quot;);
+      if (!backupSheet) {
+        backupSheet = ss.insertSheet(&quot;BACKUP_DATA&quot;);
+      }
+      backupSheet.clear();
+      backupSheet.getRange(1, 1).setValue(JSON.stringify(payload));
+      
+      // ─── 以下為增量更新 ───
+      
+      // 2. 增量更新「群組列表」
+      let groupSheet = ss.getSheetByName(&quot;群組列表&quot;);
+      if (!groupSheet) {
+        groupSheet = ss.insertSheet(&quot;群組列表&quot;);
+        groupSheet.appendRow([&quot;群組ID&quot;, &quot;群組名稱&quot;]);
+      }
+      const existingGroupIds = {};
+      const groupData = groupSheet.getDataRange().getValues();
+      for (let r = 1; r &lt; groupData.length; r++) {
+        if (groupData[r][0]) existingGroupIds[groupData[r][0]] = true;
+      }
+      if (payload.groups) {
+        payload.groups.forEach(function(g) {
+          if (!existingGroupIds[g.id]) {
+            groupSheet.appendRow([g.id, g.name]);
+          }
+        });
+      }
+      
+      // 3. 增量更新「交易明細」
+      let txSheet = ss.getSheetByName(&quot;交易明細&quot;);
+      if (!txSheet) {
+        txSheet = ss.insertSheet(&quot;交易明細&quot;);
+        txSheet.appendRow([&quot;交易ID&quot;, &quot;群組ID&quot;, &quot;股票代號&quot;, &quot;交易日期&quot;, &quot;交易類別&quot;, &quot;交易股數&quot;, &quot;交易單價&quot;, &quot;交易總額&quot;, &quot;關聯父交易ID&quot;]);
+      }
+      const existingTxIds = {};
+      const txData = txSheet.getDataRange().getValues();
+      for (let r = 1; r &lt; txData.length; r++) {
+        if (txData[r][0]) existingTxIds[txData[r][0]] = true;
+      }
+      if (payload.transactions) {
+        payload.transactions.forEach(function(tx) {
+          if (!existingTxIds[tx.id]) {
+            txSheet.appendRow([
+              tx.id,
+              tx.groupId,
+              tx.symbol,
+              tx.date,
+              tx.type === &#x27;buy&#x27; ? &#x27;買入&#x27; : &#x27;賣出&#x27;,
+              tx.shares,
+              tx.price,
+              tx.shares * tx.price,
+              tx.parentId || &quot;&quot;
+            ]);
+          }
+        });
+      }
+      
+      // 4. 重新產生「個股持倉總覽」(只能重算，無法增量)
+      let portfolioSheet = ss.getSheetByName(&quot;個股持倉總覽&quot;);
+      if (!portfolioSheet) {
+        portfolioSheet = ss.insertSheet(&quot;個股持倉總覽&quot;);
+      }
+      portfolioSheet.clear();
+      portfolioSheet.appendRow([&quot;群組名稱&quot;, &quot;股票代號&quot;, &quot;個股名稱&quot;, &quot;持有股數&quot;, &quot;持股均價&quot;, &quot;持股成本&quot;, &quot;當前市價 (GoogleFinance)&quot;, &quot;當前市值&quot;, &quot;未實現損益&quot;, &quot;未實現報酬率&quot;]);
+      
+      const groupsMap = {};
+      if (payload.groups) {
+        payload.groups.forEach(function(g) { groupsMap[g.id] = g.name; });
+      }
+      const stockMap = {};
+      if (payload.stocks) {
+        payload.stocks.forEach(function(s) {
+          stockMap[s.groupId + &quot;_&quot; + s.symbol] = s.name;
+        });
+      }
+      
+      // 合併既有交易 + 新交易來計算持倉
+      const allTxs = payload.transactions || [];
+      const sortedTxs = [].concat(allTxs).sort(function(a, b) {
+        return new Date(a.date) - new Date(b.date);
+      });
+      const holdings = {};
+      sortedTxs.forEach(function(tx) {
+        const key = tx.groupId + &quot;_&quot; + tx.symbol;
+        if (!holdings[key]) {
+          holdings[key] = { groupId: tx.groupId, symbol: tx.symbol, shares: 0, totalCost: 0 };
+        }
+        if (tx.type === &#x27;buy&#x27;) {
+          holdings[key].shares += tx.shares;
+          holdings[key].totalCost += (tx.shares * tx.price);
+        } else if (tx.type === &#x27;sell&#x27;) {
+          const avgCostBefore = holdings[key].shares &gt; 0 ? holdings[key].totalCost / holdings[key].shares : 0;
+          holdings[key].shares -= tx.shares;
+          if (holdings[key].shares &lt; 0) holdings[key].shares = 0;
+          holdings[key].totalCost = holdings[key].shares * avgCostBefore;
+        }
+      });
+      
+      let rowIdx = 2;
+      Object.keys(holdings).forEach(function(key) {
+        const item = holdings[key];
+        if (item.shares &gt; 0) {
+          const groupName = groupsMap[item.groupId] || &quot;預設群組&quot;;
+          const stockName = stockMap[item.groupId + &quot;_&quot; + item.symbol] || item.symbol;
+          const avgCost = item.totalCost / item.shares;
+          const cleanCode = item.symbol.replace(/\.(TW|TWO)$/i, &#x27;&#x27;);
+          const gfSymbol = &quot;TPE:&quot; + cleanCode;
+          portfolioSheet.appendRow([
+            groupName, item.symbol, stockName,
+            item.shares, avgCost, item.totalCost,
+            &#x27;=GOOGLEFINANCE(&quot;&#x27; + gfSymbol + &#x27;&quot;, &quot;price&quot;)&#x27;,
+            &#x27;=D&#x27; + rowIdx + &#x27;*G&#x27; + rowIdx,
+            &#x27;=H&#x27; + rowIdx + &#x27;-F&#x27; + rowIdx,
+            &#x27;=IF(F&#x27; + rowIdx + &#x27;&gt;0, I&#x27; + rowIdx + &#x27;/F&#x27; + rowIdx + &#x27;, 0)&#x27;
+          ]);
+          rowIdx++;
+        }
+      });
+      if (rowIdx &gt; 2) {
+        portfolioSheet.getRange(&quot;E2:F&quot; + rowIdx).setNumberFormat(&quot;$#,##0.00&quot;);
+        portfolioSheet.getRange(&quot;G2:H&quot; + rowIdx).setNumberFormat(&quot;$#,##0.00&quot;);
+        portfolioSheet.getRange(&quot;I2:I&quot; + rowIdx).setNumberFormat(&quot;$#,##0.00&quot;);
+        portfolioSheet.getRange(&quot;J2:J&quot; + rowIdx).setNumberFormat(&quot;0.00%&quot;);
+      }
+      
+      return ContentService.createTextOutput(JSON.stringify({ status: &quot;success&quot; }))
+                           .setMimeType(ContentService.MimeType.JSON);
+    }
+  } catch (err) {
+    return ContentService.createTextOutput(JSON.stringify({ status: &quot;error&quot;, message: err.message }))
+                         .setMimeType(ContentService.MimeType.JSON);
+  }
+}
+
+function doGet(e) {
+  try {
+    const action = e.parameter.action;
+    if (action === &#x27;download&#x27;) {
+      const ss = SpreadsheetApp.openById(SPREADSHEET_ID);
+      const backupSheet = ss.getSheetByName(&quot;BACKUP_DATA&quot;);
+      if (!backupSheet) {
+        return ContentService.createTextOutput(JSON.stringify({ status: &quot;error&quot;, message: &quot;找不到備份工作表&quot; }))
+                             .setMimeType(ContentService.MimeType.JSON);
+      }
+      const dataStr = backupSheet.getRange(1, 1).getValue();
+      return ContentService.createTextOutput(JSON.stringify({ status: &quot;success&quot;, payload: JSON.parse(dataStr) }))
+                           .setMimeType(ContentService.MimeType.JSON);
+    }
+  } catch (err) {
+    return ContentService.createTextOutput(JSON.stringify({ status: &quot;error&quot;, message: err.message }))
+                         .setMimeType(ContentService.MimeType.JSON);
+  }
+}
+</pre>
+            </details>
+
+            <h3 style="margin:16px 0 6px;">方案 B：Cloudflare Worker 網址</h3>
+            <ol style="padding-left:20px; margin:0;">
+              <li>登入 <a href="https://dash.cloudflare.com/" target="_blank" rel="noopener" style="color:var(--primary-color);">Cloudflare 控制台</a>，左側「Workers &amp; Pages → KV」，點「Create namespace」，名稱填 <code>tw_stock_backup</code>。</li>
+              <li>左側「Workers &amp; Pages → Overview」，點「Create application → Create Worker」，名稱填 <code>tw-stock-worker</code>，點「Deploy」。</li>
+              <li>點「Edit code」，清空編輯器，貼上下方程式碼，點右上角「Save and deploy」。</li>
+              <li>回到 Worker 頁面，點「Bindings → Add binding」，KV Namespace 變數名稱填 <code>STOCK_KV</code>（必須大寫），選擇剛建立的 <code>tw_stock_backup</code>，按「Save and deploy」。</li>
+              <li>複製 Worker 網址（<code>https://tw-stock-worker.你的子網域.workers.dev</code>），貼回下方欄位，按「儲存設定」，再按「上傳至雲端」完成第一次備份。</li>
+            </ol>
+            <div style="margin:8px 0;">
+              <button type="button" class="btn-secondary sync-copy-code" data-target="sync-cf-code">複製 Worker 程式碼</button>
+            </div>
+            <details>
+              <summary style="cursor:pointer; color:var(--text-sub);">查看程式碼</summary>
+              <pre id="sync-cf-code" style="white-space:pre-wrap; word-break:break-all; max-height:220px; overflow:auto; background:rgba(255,255,255,0.04); padding:10px; border-radius:6px; font-size:11px;">export default {
+  async fetch(request, env, ctx) {
+    // 設定 CORS 標頭以允許網頁端跨網域存取
+    const corsHeaders = {
+      &quot;Access-Control-Allow-Origin&quot;: &quot;*&quot;,
+      &quot;Access-Control-Allow-Methods&quot;: &quot;GET, POST, OPTIONS&quot;,
+      &quot;Access-Control-Allow-Headers&quot;: &quot;Content-Type&quot;,
+    };
+
+    if (request.method === &quot;OPTIONS&quot;) {
+      return new Response(null, { headers: corsHeaders });
+    }
+
+    try {
+      const url = new URL(request.url);
+      
+      if (request.method === &quot;POST&quot;) {
+        const body = await request.json();
+        if (body.action === &quot;upload&quot;) {
+          // 將資產備份以 JSON 字串型式寫入 KV 中
+          await env.STOCK_KV.put(&quot;tw_stock_backup_data&quot;, JSON.stringify(body.payload));
+          return new Response(JSON.stringify({ status: &quot;success&quot; }), {
+            headers: { ...corsHeaders, &quot;Content-Type&quot;: &quot;application/json&quot; }
+          });
+        }
+      } else if (request.method === &quot;GET&quot;) {
+        const action = url.searchParams.get(&quot;action&quot;);
+        if (action === &quot;download&quot;) {
+          const data = await env.STOCK_KV.get(&quot;tw_stock_backup_data&quot;);
+          if (!data) {
+            return new Response(JSON.stringify({ status: &quot;error&quot;, message: &quot;雲端無備份資料&quot; }), {
+              status: 404,
+              headers: { ...corsHeaders, &quot;Content-Type&quot;: &quot;application/json&quot; }
+            });
+          }
+          return new Response(JSON.stringify({ status: &quot;success&quot;, payload: JSON.parse(data) }), {
+            headers: { ...corsHeaders, &quot;Content-Type&quot;: &quot;application/json&quot; }
+          });
+        }
+      }
+      return new Response(&quot;Not Found&quot;, { status: 404 });
+    } catch (err) {
+      return new Response(JSON.stringify({ status: &quot;error&quot;, message: err.message }), {
+        status: 500,
+        headers: { ...corsHeaders, &quot;Content-Type&quot;: &quot;application/json&quot; }
+      });
+    }
+  }
+};
+</pre>
+            </details>
+
+            <p style="margin-top:12px; color:var(--text-sub);">還原時在新裝置打開本站、貼上同一個網址並儲存，再按「從雲端還原」（會覆蓋該裝置目前的本機資料）。網址等同備份鑰匙，請勿公開分享。</p>
+          </div>
+
           <!-- Google Sheets 同步 -->
           <div class="sync-section">
             <h3>Google 試算表同步 (個人雲端)</h3>
