@@ -3746,3 +3746,25 @@ body.force-mobile .summary-board::before {
   opacity: 1 !important;
   transform: scale(1.1);
 }
+
+/* 手機版：持有股票市值完整顯示，不被切掉 */
+@media (max-width: 768px) {
+  .summary-left { flex-direction: column !important; align-items: stretch !important; gap: 2px; min-width: 0; }
+  .summary-left .summary-label { white-space: normal; word-break: break-all; }
+  .summary-value.valuation {
+    font-size: clamp(20px, 7vw, 28px) !important;
+    white-space: nowrap; overflow: visible; text-align: left; max-width: 100%;
+  }
+  .summary-board { overflow: visible; }
+  .summary-pnl-item { min-width: 0; }
+  .summary-board .summary-value { white-space: normal; word-break: break-all; text-align: right; }
+}
+body.force-mobile .summary-left { flex-direction: column !important; align-items: stretch !important; gap: 2px !important; min-width: 0 !important; }
+body.force-mobile .summary-left .summary-label { white-space: normal !important; word-break: break-all !important; }
+body.force-mobile .summary-value.valuation {
+  font-size: clamp(20px, 7vw, 28px) !important;
+  white-space: nowrap !important; overflow: visible !important; text-align: left !important; max-width: 100% !important;
+}
+body.force-mobile .summary-board { overflow: visible !important; }
+body.force-mobile .summary-pnl-item { min-width: 0 !important; }
+body.force-mobile .summary-board .summary-value { white-space: normal !important; word-break: break-all !important; text-align: right !important; }
