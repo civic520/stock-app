@@ -3997,3 +3997,19 @@ body.force-mobile .stock-row-summary .col-actions {
   align-items: center;
   justify-content: flex-end;
 }
+
+/* 手機版表頭與數字同靠右對齊 */
+@media (max-width: 768px) {
+  .stock-table-header > div { align-items: flex-end; text-align: right !important; }
+  .stock-table-header .col-info { align-items: flex-start; text-align: left !important; }
+  .stock-table-header .col-expand { align-items: center; }
+  .stock-row-summary > div { align-items: flex-end; }
+  .stock-row-summary .col-info { align-items: flex-start; }
+  .stock-row-summary .col-expand { align-items: center; }
+}
+body.force-mobile .stock-table-header > div { align-items: flex-end; text-align: right !important; }
+body.force-mobile .stock-table-header .col-info { align-items: flex-start; text-align: left !important; }
+body.force-mobile .stock-table-header .col-expand { align-items: center; }
+body.force-mobile .stock-row-summary > div { align-items: flex-end; }
+body.force-mobile .stock-row-summary .col-info { align-items: flex-start; }
+body.force-mobile .stock-row-summary .col-expand { align-items: center; }
