@@ -114,6 +114,7 @@
         allDividends = stocks.map(s => getDivs(s.symbol));
         lastPortfolioCache = { groupId, stocks, quotes, allTxsList, allDictStocks };
       }
+      if (mySeq !== renderPortfolioSeq) return; // 已被更新的渲染或編輯模式取代，丟棄這次結果
 
       for (let i = 0; i < stocks.length; i++) {
         const stock = stocks[i];
@@ -332,7 +333,7 @@
         const priceColorClass = quote.change > 0 ? 'stock-up' : (quote.change < 0 ? 'stock-down' : 'stock-flat');
         const changeRealPrefix = quote.change > 0 ? '▲' : (quote.change < 0 ? '▼' : '');
         const priceText = quote.price > 0 ? window.StockUtils.formatNumber(quote.price, 2) : '-';
-        const changeText = quote.price > 0 ? `${changeRealPrefix}${window.StockUtils.formatNumber(Math.abs(quote.change), 2)} (${quote.changePercent}%)` : '-';
+        const changeText = quote.price > 0 ? `${changeRealPrefix}${window.StockUtils.formatNumber(Math.abs(quote.change), 2)} (${Number(quote.changePercent || 0).toFixed(2)}%)` : '-';
 
         const realizedColorClass = calc.realizedPnL > 0 ? 'stock-up' : (calc.realizedPnL < 0 ? 'stock-down' : 'stock-flat');
         const realizedPrefix = calc.realizedPnL > 0 ? '+' : '';
@@ -828,7 +829,9 @@
 
     } catch (err) {
       console.error(err);
-      container.innerHTML = `<div class="error-state">載入失敗: ${err.message}</div>`;
+      if (mySeq === renderPortfolioSeq) {
+        container.innerHTML = `<div class="error-state">載入失敗: ${err.message}</div>`;
+      }
     }
   }
 
@@ -1086,6 +1089,7 @@
   const editExpandedStocks = new Set(); // 記住編輯模式下展開的股票，重繪後自動回復展開
 
   async function renderEditMode(groupId) {
+    renderPortfolioSeq++; // 作廢進行中的摘要/明細渲染與背景更新，避免幾秒後覆蓋編輯畫面造成版面亂掉
     const mySeq = ++editModeSeq;
     const container = document.getElementById('portfolio-container');
     if (!container) return;
