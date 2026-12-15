@@ -1778,14 +1778,20 @@
       } catch (e) { /* 下方顯示暫無 */ }
       if (seq !== detailTabSeq) return;
       const todayStr = new Date().toISOString().slice(0, 10);
-      const upcoming = divs.filter(d => d.date > todayStr).sort((a, b) => a.date.localeCompare(b.date));
+      // 證交所預告表已公布的下一次除息（Yahoo 歷史配息不含未來已公布者）
+      if (data.exDividend && data.exDividend.date >= todayStr
+          && !divs.some(d => d.date === data.exDividend.date)) {
+        divs.unshift({ date: data.exDividend.date, amount: data.exDividend.cashDividend });
+        divs.sort((a, b) => b.date.localeCompare(a.date));
+      }
+      const upcoming = divs.filter(d => d.date >= todayStr).sort((a, b) => a.date.localeCompare(b.date));
       box.innerHTML = `<h3>行事曆：除息日</h3>`
         + kvGrid([['下一次除息', upcoming.length ? `${upcoming[0].date.replace(/-/g, '/')}（每股 ${fmtN(upcoming[0].amount)} 元）` : '尚未公布']])
         + (divs.length
           ? '<div style="height:14px"></div>' + tabTable(['除息日', '每股配息（元）'],
-              divs.slice(0, 10).map(d => `<tr><td>${d.date.replace(/-/g, '/')}${d.date > todayStr ? '（未到）' : ''}</td><td>${fmtN(d.amount)}</td></tr>`))
+              divs.slice(0, 10).map(d => `<tr><td>${d.date.replace(/-/g, '/')}${d.date >= todayStr ? '（已公布）' : ''}</td><td>${fmtN(d.amount)}</td></tr>`))
           : '<p class="tab-note">配息資料暫時抓不到。</p>')
-        + '<p class="tab-note">除息日來源：Yahoo 配息紀錄；下一次除息在官方公布前不推測。</p>';
+        + '<p class="tab-note">歷史除息來源：Yahoo 配息紀錄；下一次除息來源：證交所除權除息預告表，未公布前不推測。</p>';
       return;
     }
 
