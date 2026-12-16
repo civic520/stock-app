@@ -1,4 +1,4 @@
-const CACHE_NAME = "tw-stock-tracker-v68";
+const CACHE_NAME = "tw-stock-tracker-v69";
 const ASSETS = [
   "./",
   "./index.html",
@@ -49,6 +49,11 @@ self.addEventListener("fetch", (e) => {
   
   // 只攔截本站同源的靜態資源，外部 API (Yahoo, TWSE, CORS Proxies) 一律走網路，不快取
   if (!url.origin.startsWith(self.location.origin)) {
+    return;
+  }
+
+  // 報價 API 與 quotes.json 一律走網路，絕不快取（否則永遠回舊報價）
+  if (url.pathname.startsWith("/api/") || url.pathname.endsWith("quotes.json")) {
     return;
   }
 
