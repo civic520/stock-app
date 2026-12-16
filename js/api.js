@@ -431,6 +431,7 @@
       return sym;
     });
 
+    clearStalePreOpenCache(normalized);
     const results = {};
     const useCacheOnly = !force && !isMarketOpen() && !isForceUpdateEnabled();
     const lastCloseTime = getLastMarketCloseTime();
@@ -954,9 +955,29 @@
     }
   }
 
+  // 開盤前一小時（平日 08:00 起）：昨天以前的報價快取直接清掉，強制重抓最新，避免盤前/開盤還看舊價
+  function clearStalePreOpenCache(symbols) {
+    const tz = getTaipeiDate();
+    const day = tz.getDay();
+    if (day < 1 || day > 5) return;
+    const cutoff = new Date(tz); cutoff.setHours(8, 0, 0, 0);
+    if (tz < cutoff) return;
+    (symbols || []).forEach(s => {
+      let sym = s.toUpperCase().trim();
+      if (!sym.includes('.')) sym = `${sym}.TW`;
+      try {
+        const parsed = JSON.parse(localStorage.getItem(`cached_quote_${sym}`) || 'null');
+        if (parsed && (!parsed.fetchTime || parsed.fetchTime < cutoff.getTime())) {
+          localStorage.removeItem(`cached_quote_${sym}`);
+        }
+      } catch (e) { localStorage.removeItem(`cached_quote_${sym}`); }
+    });
+  }
+
   // 同步讀本機快取報價（stale-while-revalidate 首屏秒渲染用）
   // 全部代號都有快取才回傳，缺任一檔回 null 走正常抓取
   function getCachedQuotesSync(symbols) {
+    clearStalePreOpenCache(symbols);
     const results = {};
     for (const s of symbols) {
       let sym = s.toUpperCase().trim();
@@ -975,6 +996,7 @@
 
   // 部分快取同步讀取：缺哪檔就少哪檔，不因一檔缺快取整批等網路
   function getCachedQuotesPartial(symbols) {
+    clearStalePreOpenCache(symbols);
     const results = {};
     for (const s of symbols || []) {
       let sym = s.toUpperCase().trim();
