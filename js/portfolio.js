@@ -79,6 +79,11 @@
       } else {
         if (!force && window.StockAPI.getCachedQuotesSync) {
           quotes = window.StockAPI.getCachedQuotesSync(symbols);
+          // 盤中快取太舊（>90 秒，多半是昨天收盤）不要先渲染，否則背景抓取被重整打斷就永遠停在舊價
+          if (quotes && window.StockAPI.isMarketOpen && window.StockAPI.isMarketOpen()) {
+            const oldest = Math.min(...Object.values(quotes).map(q => q.fetchTime || 0));
+            if (Date.now() - oldest > 90000) quotes = null;
+          }
           if (quotes) usedCacheQuotes = true;
           // 收盤後有一檔缺快取也先用部分快取秒渲染，缺的背景補，不整批等網路
           if (!quotes && window.StockAPI.isMarketOpen && !window.StockAPI.isMarketOpen()
