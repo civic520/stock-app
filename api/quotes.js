@@ -22,7 +22,11 @@ export default async function handler(req, res) {
     const quotes = {};
     for (const m of data.msgArray || []) {
       const y = parseFloat(m.y) || 0;
-      const price = m.z && m.z !== '-' ? parseFloat(m.z) : y;
+      // 開盤初期 MIS 最新成交價 z 可能為 '-'，依序退回 pz、買賣中間價、開盤價，最後才昨收
+      const num = v => (v && v !== '-' && !isNaN(parseFloat(v))) ? parseFloat(v) : 0;
+      const bid = num(String(m.b || '').split('_')[0]);
+      const ask = num(String(m.a || '').split('_')[0]);
+      const price = num(m.z) || num(m.pz) || (bid && ask ? (bid + ask) / 2 : bid || ask) || num(m.o) || y;
       quotes[m.c] = {
         price, prev: y,
         open: parseFloat(m.o) || 0, high: parseFloat(m.h) || 0, low: parseFloat(m.l) || 0,
